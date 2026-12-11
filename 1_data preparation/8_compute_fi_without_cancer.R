@@ -3,7 +3,6 @@
 # Script: 09_compute_fi_without_cancer.R
 # Author: Nemo Zhou
 # Purpose: Compute the cancer-excluded outcome and write the canonical cancer panel.
-# Execution: Nemo-run dataset rebuild; source() defines main() without writing data.
 # =============================================================================
 # 1. Settings ---------------------------------------------------------
 project_dir <- Sys.getenv(

@@ -3,7 +3,6 @@
 # Script: 11_add_baseline_covariates.R
 # Author: Nemo Zhou
 # Purpose: Add baseline covariates before producing the derived time-variable dataset.
-# Execution: Nemo-run dataset rebuild; source() defines main() without writing data.
 # =============================================================================
 # 1. Settings ---------------------------------------------------------
 project_dir <- Sys.getenv(

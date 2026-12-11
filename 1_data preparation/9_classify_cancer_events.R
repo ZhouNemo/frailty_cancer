@@ -3,7 +3,6 @@
 # Script: 10_classify_cancer_events.R
 # Author: Nemo Zhou
 # Purpose: Classify earliest dated cancer events; preserve input/output environment overrides.
-# Execution: Nemo-run dataset rebuild; source() defines main() without writing data.
 # =============================================================================
 # 1. Settings ---------------------------------------------------------
 project_dir <- Sys.getenv(
