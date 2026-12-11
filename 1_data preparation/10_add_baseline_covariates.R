@@ -2,8 +2,6 @@
 # Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
 # Script: 11_add_baseline_covariates.R
 # Author: Nemo Zhou
-# Date started: 2026-07-05
-# Date last updated: 2026-12-10 (cluster paths)
 # Purpose: Add baseline covariates before producing the derived time-variable dataset.
 # Execution: Nemo-run dataset rebuild; source() defines main() without writing data.
 # =============================================================================

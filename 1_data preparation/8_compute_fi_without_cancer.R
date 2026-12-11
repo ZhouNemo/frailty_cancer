@@ -2,8 +2,6 @@
 # Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
 # Script: 09_compute_fi_without_cancer.R
 # Author: Nemo Zhou
-# Date started: Unknown (pre-existing script before documentation standard was applied)
-# Date last updated: 2026-12-10 (cluster paths)
 # Purpose: Compute the cancer-excluded outcome and write the canonical cancer panel.
 # Execution: Nemo-run dataset rebuild; source() defines main() without writing data.
 # =============================================================================

@@ -2,8 +2,6 @@
 # Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
 # Script: 10_classify_cancer_events.R
 # Author: Nemo Zhou
-# Date started: 2026-06-29
-# Date last updated: 2026-12-10 (cluster paths)
 # Purpose: Classify earliest dated cancer events; preserve input/output environment overrides.
 # Execution: Nemo-run dataset rebuild; source() defines main() without writing data.
 # =============================================================================

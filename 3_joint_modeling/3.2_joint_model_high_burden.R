@@ -3,8 +3,6 @@
 #          Health Professionals Follow-up Study
 # Script: 3.2_joint_model_high_burden.R
 # Author: Nemo Zhou
-# Date started: 2026-10-18
-# Date last updated: 2026-12-10 (cluster paths)
 # Purpose: High-burden cancer joint longitudinal-survival analysis, based on 8.1.
 # Use raw Gaussian FI, Group-by-time natural splines with four basis columns,
 # internal knots at -4, 0 and 4 years from index, and the nine M2 covariates.
@@ -37,9 +35,9 @@
 # Interface: HPFS_PROJECT_ROOT; JM_PROFILE=prepare (default), pilot, or full.
 # Source-safe: sourcing defines functions; Rscript or main() runs the workflow.
 # Nemo runs pilot/full; prepare fits no models. No pilot subsampling.
-# Outputs: Results/cancer/data/8.2_joint_model_high_burden/<profile>/<unique-run>/.
-# Established artifact names are retained; only value_slope/ is fitted/saved.
-# Each run preserves previous results. No persistent PNG files are written.
+# Outputs: Results/cancer/data/8.2_joint_model_high_burden/<profile>/latest/.
+# Retain the model, main summaries and the metadata needed to interpret them.
+# A successful run replaces the previous output for the same cohort and profile.
 # =============================================================================
 # 1. Settings ---------------------------------------------------------
 project_dir <- Sys.getenv(
@@ -90,196 +88,151 @@ jm_run <- function(project_dir, profile = jm_profile()) {
     ),
     profile
   )
-  message("JM output directory: ", run_dir)
+  on.exit(unlink(run_dir, recursive = TRUE), add = TRUE)
+  output_dir <- file.path(dirname(run_dir), "latest")
+  message("JM output directory: ", output_dir)
   started <- Sys.time()
   status <- list(
     profile = profile,
     alignment_model_id = jm_alignment_model,
     status = "preparing",
     started = started,
-    run_dir = run_dir,
+    run_dir = output_dir,
     inference = "Not available; preparation or unreviewed model output"
   )
-  save_status <- function() jm_save(status, file.path(run_dir, "run_status.rds"))
-  save_status()
-  tryCatch(
-    {
-      # 3.1. Load data and check inputs
-      x <- jm_validate_inputs(project_dir)
-      config <- jm_configuration(x$metadata, profile, x$provenance, project_dir)
-      status$convergence_policy <- config$convergence_policy
-      jm_save(config, file.path(run_dir, "configuration.rds"))
-      jm_save(x$provenance, file.path(run_dir, "provenance.rds"))
-      jm_save(x$metadata, file.path(run_dir, "canonical_M2_alignment_metadata.rds"))
-      capture.output(utils::sessionInfo(), file = file.path(run_dir, "sessionInfo.txt"))
-      # 3.2. Prepare data and audit dates
-      ledger <- jm_assignment_ledger(x$matched, x$assignments)
-      audit <- jm_date_audit(ledger$retained, x$panel)
-      jm_write_csv(ledger$all, file.path(run_dir, "assignment_selection.csv"))
-      jm_write_csv(audit$records, file.path(run_dir, "date_audit.csv"))
-      jm_write_csv(audit$summary, file.path(run_dir, "date_audit_summary.csv"))
-      jm_write_csv(audit$overlap, file.path(run_dir, "date_issue_overlap.csv"))
-      jm_write_csv(audit$m2_availability, file.path(run_dir, "M2_covariate_availability.csv"))
-      jm_write_csv(
-        jm_check_frequentist_clock(x$metadata),
-        file.path(run_dir, "clock_basis_contract.csv")
-      )
-      status$assignment_policy <- "all_matched_assignments"
-      status$selected_assignments <- nrow(ledger$retained)
-      status$selected_participants <- dplyr::n_distinct(ledger$retained$id)
-      status$assignments_with_date_issues <- sum(audit$records$any_date_issue)
-      status$participants_with_date_issues <- dplyr::n_distinct(
-        audit$records$id[audit$records$any_date_issue]
-      )
-      status$assignments_with_blocking_date_issues <- sum(audit$records$any_blocking_date_issue)
-      status$participants_with_blocking_date_issues <- dplyr::n_distinct(
-        audit$records$id[audit$records$any_blocking_date_issue]
-      )
-      status$assignments_with_half_month_followup <- sum(audit$records$followup_adjusted_half_month)
-      status$participants_with_half_month_followup <- dplyr::n_distinct(
-        audit$records$id[audit$records$followup_adjusted_half_month]
-      )
-      status$date_policy <- jm_date_policy()
-      save_status()
-      # The approved convention handles same-month deaths without discarding them.
-      # Earlier deaths, conflicting sources and nonpositive censoring still block.
-      # 3.3. Check the approved date policy and remaining date errors
-      jm_require_resolved_dates()
-      jm_assert(
-        !any(audit$records$any_blocking_date_issue),
-        "Unresolved date validation issues remain; fitting blocked."
-      )
-      # Exclude unusable assignments independently; another role/index for the
-      # same person can still contribute usable FI. No replacement or rematching.
-      # 3.4. Prepare all assignments after the date policy is resolved
-      p <- jm_prepare(x$matched, x$panel, x$assignments)
-      jm_write_csv(p$filter_log, file.path(run_dir, "filter_log.csv"))
-      jm_write_csv(p$excluded_rows, file.path(run_dir, "excluded_longitudinal_rows.csv"))
-      jm_write_csv(p$excluded_assignments, file.path(run_dir, "excluded_assignments.csv"))
-      jm_write_csv(p$excluded_people, file.path(run_dir, "excluded_participants.csv"))
-      balance <- jm_balance(x$matched, p)
-      jm_write_csv(balance, file.path(run_dir, "cohort_balance.csv"))
-      # pilot and full also prepare every assignment; no pilot subsampling.
-      support <- jm_support(p$long)
-      formula <- jm_formula(x$metadata)
-      config$prediction_window <- support$window
-      p <- jm_scale_data(p, x$metadata)
-      jm_save(config, file.path(run_dir, "configuration.rds"))
-      jm_save(p, file.path(run_dir, "prepared_data.rds"))
-      jm_write_csv(p$long, file.path(run_dir, "longitudinal_dataset.csv"))
-      jm_write_csv(p$survival, file.path(run_dir, "survival_dataset.csv"))
-      jm_write_csv(support$table, file.path(run_dir, "support_by_time.csv"))
-      jm_write_csv(
-        jm_extrapolation(p, x$metadata),
-        file.path(run_dir, "mortality_extrapolation.csv")
-      )
-      summary <- p$survival |>
-        dplyr::group_by(Group) |>
-        dplyr::summarise(
-          assignments = dplyr::n(),
-          participants = dplyr::n_distinct(id),
-          death_contributions = sum(death_event),
-          deceased_participants = dplyr::n_distinct(id[death_event == 1L]),
-          cancer_censored = sum(endpoint_reason == "own_cancer"),
-          cancer_death_ties = sum(cancer_death_tie),
-          half_month_deaths = sum(followup_adjusted_half_month),
-          median_followup = stats::median(surv_time),
-          .groups = "drop"
-        )
-      jm_write_csv(summary, file.path(run_dir, "survival_summary.csv"))
-      # People may contribute several assignments and may appear in both arms.
-      status$assignments <- nrow(p$survival)
-      status$participants <- dplyr::n_distinct(p$survival$id)
-      status$death_contributions <- sum(p$survival$death_event)
-      status$deceased_participants <- dplyr::n_distinct(
-        p$survival$id[p$survival$death_event == 1L]
-      )
-      status$observations <- nrow(p$long)
-      rm(x)
-      if (profile == "prepare") {
-        status$status <- "prepared_no_models_fitted"
-        status$completed <- Sys.time()
-        save_status()
-        message("Preparation complete; no models fitted. ", run_dir)
-        return(invisible(run_dir))
-      }
-      # Nemo explicitly runs the frequentist profiles. All assignments remain;
-      # a person-clustered sandwich covers the complete joint estimate.
-      jm_require_frequentist_backend()
-      status$status <- "fitting_components"
-      status$estimation_framework <- "frequentist_joint_ML"
-      status$uncertainty_method <- "person_clustered_sandwich_CR0"
-      save_status()
-      components <- jm_fit_components(p, formula, run_dir)
-      design <- jm_design(p, formula, support)
-      jm_save(design, file.path(run_dir, "comparison_design.rds"))
-      # Future 4.1 REML LME fits share the internal knots; saved fits retain their metadata.
-      # The ML component initializes this df-4 joint fit; it is not a comparator.
-      nm <- "value_slope"
-      subdir <- file.path(run_dir, nm)
-      dir.create(subdir)
-      result <- tryCatch({
-        fit <- jm_fit_frequentist(components, p, formula, config, nm)
-        jm_save(fit, file.path(subdir, "joint_model.rds"))
-        jm_save(fit[c("control", "convergence_policy", "baseline_hazard", "assignment_mapping", "software", "coefficient_scale")],
-          file.path(subdir, "realized_specification.rds"))
-        diagnostics <- jm_frequentist_diagnostics(fit)
-        jm_write_csv(diagnostics, file.path(subdir, "optimization_diagnostics.csv"))
-        jm_save(fit$uncertainty, file.path(subdir, "person_clustered_covariance.rds"))
-        jm_write_csv(data.frame(warning = as.character(fit$warnings)),
-          file.path(subdir, "joint_warnings.csv"))
-        passed <- jm_frequentist_release_eligible(diagnostics)
-        inference_status <- if (profile == "pilot") "NON_INFERENTIAL_PILOT" else
-          if (passed) "numerical_checks_passed_pending_quadrature_and_fit_review" else "failed_numerical_checks"
-        if (passed && profile == "full") {
-          sums <- jm_frequentist_summaries(fit, design)
-          sums$inference_status <- inference_status
-          jm_save(sums, file.path(subdir, "frequentist_summaries.rds"))
-          for (q in c("curves", "theta", "associations", "group_mortality_hr", "baseline_hazards")) {
-            table <- sums[[q]]
-            table$inference_status <- rep(inference_status, nrow(table))
-            table$interval_type <- rep("pointwise person-clustered sandwich confidence interval", nrow(table))
-            jm_write_csv(table, file.path(subdir, paste0("joint_", q, ".csv")))
-          }
-        }
-        result <- list(status = inference_status, numerical_checks_passed = passed,
-          estimation_framework = "frequentist_joint_ML", uncertainty_method = "person_clustered_sandwich_CR0",
-          convergence_policy = config$convergence_policy, warnings = fit$warnings,
-          error = fit$uncertainty$error)
-        jm_save(result, file.path(subdir, "status.rds"))
-        result
-      }, error = function(e) {
-        result <- list(status = "failed_no_final_inference", error = conditionMessage(e))
-        jm_save(result, file.path(subdir, "status.rds"))
-        result
-      })
-      status$model_status <- list(value_slope = result)
-      status$status <- if (isTRUE(result$numerical_checks_passed)) {
-        if (profile == "pilot") "pilot_completed_no_final_inference" else "completed_pending_quadrature_and_fit_review"
-      } else {
-        "completed_with_failed_models_no_final_inference"
-      }
-      status$completed <- Sys.time()
-      status$inference <- "Working-model person-clustered confidence intervals require numerical, quadrature and substantive fit review; no demonstrated correction of selection or point-estimate bias."
-      save_status()
-      message("Run saved: ", run_dir, ". Review optimization, quadrature and substantive fit before interpretation.")
-      invisible(run_dir)
-    },
-    error = function(e) {
-      if (!is.null(e$audit)) jm_write_csv(e$audit, file.path(run_dir, paste0(e$audit_name, ".csv")))
-      status$status <- if (inherits(e, "jm_date_policy_error")) {
-        "blocked_date_policy"
-      } else {
-        "failed_no_final_inference"
-      }
-      status$error <- conditionMessage(e)
-      status$completed <- Sys.time()
-      # This handler has its own frame; save the updated local status directly.
-      jm_save(status, file.path(run_dir, "run_status.rds"))
-      writeLines(conditionMessage(e), file.path(run_dir, "failure.txt"))
-      stop(conditionMessage(e), "\nSaved diagnostics: ", run_dir, call. = FALSE)
-    }
+  # 3.1. Load data and check inputs
+  x <- jm_validate_inputs(project_dir)
+  config <- jm_configuration(x$metadata, profile, x$provenance, project_dir)
+  status$convergence_policy <- config$convergence_policy
+  jm_save(x$provenance, file.path(run_dir, "provenance.rds"))
+  jm_save(x$metadata, file.path(run_dir, "canonical_M2_alignment_metadata.rds"))
+  # 3.2. Prepare data and audit dates
+  ledger <- jm_assignment_ledger(x$matched, x$assignments)
+  audit <- jm_date_audit(ledger$retained, x$panel)
+  jm_check_frequentist_clock(x$metadata)
+  status$assignment_policy <- "all_matched_assignments"
+  status$selected_assignments <- nrow(ledger$retained)
+  status$selected_participants <- dplyr::n_distinct(ledger$retained$id)
+  status$assignments_with_date_issues <- sum(audit$records$any_date_issue)
+  status$participants_with_date_issues <- dplyr::n_distinct(
+    audit$records$id[audit$records$any_date_issue]
   )
+  status$assignments_with_blocking_date_issues <- sum(audit$records$any_blocking_date_issue)
+  status$participants_with_blocking_date_issues <- dplyr::n_distinct(
+    audit$records$id[audit$records$any_blocking_date_issue]
+  )
+  status$assignments_with_half_month_followup <- sum(audit$records$followup_adjusted_half_month)
+  status$participants_with_half_month_followup <- dplyr::n_distinct(
+    audit$records$id[audit$records$followup_adjusted_half_month]
+  )
+  status$date_policy <- jm_date_policy()
+  # The approved convention handles same-month deaths without discarding them.
+  # Earlier deaths, conflicting sources and nonpositive censoring still block.
+  # 3.3. Check the approved date policy and remaining date errors
+  jm_require_resolved_dates()
+  jm_assert(
+    !any(audit$records$any_blocking_date_issue),
+    "Unresolved date validation issues remain; fitting blocked."
+  )
+  # Exclude unusable assignments independently; another role/index for the
+  # same person can still contribute usable FI. No replacement or rematching.
+  # 3.4. Prepare all assignments after the date policy is resolved
+  p <- jm_prepare(x$matched, x$panel, x$assignments)
+  jm_balance(x$matched, p)
+  # pilot and full also prepare every assignment; no pilot subsampling.
+  support <- jm_support(p$long)
+  formula <- jm_formula(x$metadata)
+  config$prediction_window <- support$window
+  p <- jm_scale_data(p, x$metadata)
+  jm_save(config, file.path(run_dir, "configuration.rds"))
+  summary <- p$survival |>
+    dplyr::group_by(Group) |>
+    dplyr::summarise(
+      assignments = dplyr::n(),
+      participants = dplyr::n_distinct(id),
+      death_contributions = sum(death_event),
+      deceased_participants = dplyr::n_distinct(id[death_event == 1L]),
+      cancer_censored = sum(endpoint_reason == "own_cancer"),
+      cancer_death_ties = sum(cancer_death_tie),
+      half_month_deaths = sum(followup_adjusted_half_month),
+      median_followup = stats::median(surv_time),
+      .groups = "drop"
+    )
+  jm_write_csv(summary, file.path(run_dir, "survival_summary.csv"))
+  # People may contribute several assignments and may appear in both arms.
+  status$assignments <- nrow(p$survival)
+  status$participants <- dplyr::n_distinct(p$survival$id)
+  status$death_contributions <- sum(p$survival$death_event)
+  status$deceased_participants <- dplyr::n_distinct(
+    p$survival$id[p$survival$death_event == 1L]
+  )
+  status$observations <- nrow(p$long)
+  rm(x)
+  if (profile == "prepare") {
+    jm_save(p[c("long", "survival")], file.path(run_dir, "prepared_data.rds"))
+    status$status <- "prepared_no_models_fitted"
+    status$completed <- Sys.time()
+    jm_save(status, file.path(run_dir, "run_status.rds"))
+    jm_publish_run(run_dir)
+    message("Preparation complete; no models fitted. ", output_dir)
+    return(invisible(output_dir))
+  }
+  # Nemo explicitly runs the frequentist profiles. All assignments remain;
+  # a person-clustered sandwich covers the complete joint estimate.
+  jm_require_frequentist_backend()
+  status$estimation_framework <- "frequentist_joint_ML"
+  status$uncertainty_method <- "person_clustered_sandwich_CR0"
+  components <- jm_fit_components(p, formula)
+  design <- jm_design(p, formula, support)
+  # Future 4.1 REML LME fits share the internal knots; saved fits retain their metadata.
+  # The ML component initializes this df-4 joint fit; it is not a comparator.
+  nm <- "value_slope"
+  subdir <- file.path(run_dir, nm)
+  dir.create(subdir)
+  fit <- jm_fit_frequentist(components, p, formula, config, nm)
+  diagnostics <- jm_frequentist_diagnostics(fit)
+  passed <- jm_frequentist_release_eligible(diagnostics)
+  if (!passed) {
+    failed_checks <- diagnostics$check[
+      diagnostics$required_for_release & !(diagnostics$pass %in% TRUE)
+    ]
+    stop("Joint fit failed required checks: ", paste(failed_checks, collapse = ", "),
+      call. = FALSE)
+  }
+  jm_save(fit, file.path(subdir, "joint_model.rds"))
+  inference_status <- if (profile == "pilot") {
+    "NON_INFERENTIAL_PILOT"
+  } else {
+    "numerical_checks_passed_pending_quadrature_and_fit_review"
+  }
+  if (profile == "full") {
+    sums <- jm_frequentist_summaries(fit, design)
+    sums$inference_status <- inference_status
+    jm_save(sums, file.path(subdir, "frequentist_summaries.rds"))
+    for (q in c("curves", "theta", "associations", "group_mortality_hr", "baseline_hazards")) {
+      table <- sums[[q]]
+      table$inference_status <- rep(inference_status, nrow(table))
+      table$interval_type <- rep("pointwise person-clustered sandwich confidence interval", nrow(table))
+      jm_write_csv(table, file.path(subdir, paste0("joint_", q, ".csv")))
+    }
+  }
+  result <- list(status = inference_status, numerical_checks_passed = passed,
+    estimation_framework = "frequentist_joint_ML", uncertainty_method = "person_clustered_sandwich_CR0",
+    convergence_policy = config$convergence_policy, warnings = fit$warnings,
+    error = fit$uncertainty$error)
+  jm_save(result, file.path(subdir, "status.rds"))
+  status$model_status <- list(value_slope = result)
+  status$status <- if (profile == "pilot") {
+    "pilot_completed_no_final_inference"
+  } else {
+    "completed_pending_quadrature_and_fit_review"
+  }
+  status$completed <- Sys.time()
+  status$inference <- "Working-model person-clustered confidence intervals require numerical, quadrature and substantive fit review; no demonstrated correction of selection or point-estimate bias."
+  jm_save(status, file.path(run_dir, "run_status.rds"))
+  jm_publish_run(run_dir)
+  message("Run saved: ", output_dir, ". Review quadrature and substantive fit before interpretation.")
+  invisible(output_dir)
 }
 
 # 4. Supporting functions ------------------------------------------------------
@@ -434,13 +387,38 @@ jm_save <- function(x, path) {
   saveRDS(x, tmp)
   jm_assert(file.rename(tmp, path), paste("Could not commit checkpoint:", path))
 }
+# Stage outputs on the same filesystem so a completed run can replace the last one.
 jm_new_run <- function(root, profile) {
   profile <- jm_profile(profile)
   parent <- file.path(root, profile)
   dir.create(parent, recursive = TRUE, showWarnings = FALSE)
-  run <- tempfile(paste0(format(Sys.time(), "%Y%m%dT%H%M%S", tz = "UTC"), "_"), parent)
-  jm_assert(dir.create(run), "Could not create an isolated JM run directory.")
-  normalizePath(run)
+  staging_dir <- tempfile(".staging-", parent)
+  jm_assert(dir.create(staging_dir), "Could not create the joint-model staging directory.")
+  normalizePath(staging_dir)
+}
+jm_publish_run <- function(staging_dir) {
+  parent <- dirname(staging_dir)
+  output_dir <- file.path(parent, "latest")
+  lock <- file.path(parent, ".publish-lock")
+  jm_assert(dir.create(lock, showWarnings = FALSE),
+    paste("Another joint run is publishing to:", output_dir))
+  on.exit(unlink(lock, recursive = TRUE), add = TRUE)
+
+  previous <- tempfile(".previous-", parent)
+  had_previous <- dir.exists(output_dir)
+  if (had_previous) {
+    jm_assert(file.rename(output_dir, previous),
+      paste("Could not move the previous joint output:", output_dir))
+  }
+  if (!file.rename(staging_dir, output_dir)) {
+    if (had_previous && !file.rename(previous, output_dir)) {
+      stop("Could not replace the joint output. The previous output is at: ",
+        previous, call. = FALSE)
+    }
+    stop("Could not publish joint output to: ", output_dir, call. = FALSE)
+  }
+  if (had_previous) unlink(previous, recursive = TRUE)
+  invisible(output_dir)
 }
 jm_need <- function(data, columns, label) {
   miss <- setdiff(columns, names(data))
@@ -1166,7 +1144,7 @@ jm_scale_data <- function(p, metadata) {
 }
 
 
-jm_fit_components <- function(p, formula, run_dir) {
+jm_fit_components <- function(p, formula) {
   # Both scientific gates apply to direct calls; neither has a runtime override.
   jm_require_resolved_dates()
   jm_require_frequentist_backend()
@@ -1183,7 +1161,6 @@ jm_fit_components <- function(p, formula, run_dir) {
   # Report failure directly; never change the random-effects model to obtain a fit.
   warnings <- character()
   error <- NULL
-  start <- proc.time()[[3]]
   accepted <- tryCatch(
     withCallingHandlers(
       nlme::lme(fixed = formula,
@@ -1204,13 +1181,7 @@ jm_fit_components <- function(p, formula, run_dir) {
   if (!is.null(accepted)) {
     checks <- jm_longitudinal_initializer_checks(accepted)
     if (!checks$usable) error <- checks$error
-    jm_save(accepted, file.path(run_dir, "longitudinal_correlated_intercept_slope.rds"))
   }
-  jm_write_csv(data.frame(rung = "correlated_intercept_slope", accepted = checks$usable,
-    eigen_ratio = checks$eigen_ratio, minimum_eigenvalue = checks$minimum_eigenvalue,
-    apVar_available = checks$apVar_available, elapsed_seconds = proc.time()[[3]] - start,
-    warnings = paste(warnings, collapse = " | "), error = if (is.null(error)) "" else error),
-    file.path(run_dir, "component_attempts.csv"))
   jm_assert(checks$usable,
     paste("Correlated intercept/slope LME failed; no fallback was attempted.", error))
   # Component coefficients use canonical M2-scaled spline/dietary columns.
@@ -1229,12 +1200,9 @@ jm_fit_components <- function(p, formula, run_dir) {
     warning_cox <<- c(warning_cox, conditionMessage(w))
     invokeRestart("muffleWarning")
   })
-  jm_save(cox, file.path(run_dir, "cox_model.rds"))
   # Preserve the package's explicit nonconvergence warning as a failed fit.
-  # Other warnings are saved; their presence alone does not reject an initializer.
+  # Other warnings alone do not reject an initializer.
   nonconvergence <- jm_cox_nonconvergence(warning_cox)
-  jm_write_csv(data.frame(warning = warning_cox, nonconvergence = nonconvergence),
-    file.path(run_dir, "cox_warnings.csv"))
   jm_assert(!any(nonconvergence) && is.null(cox$fail) &&
     all(is.finite(stats::coef(cox))) && all(is.finite(stats::vcov(cox))),
     paste("Cox component failed package convergence or finite-estimate checks:",
@@ -1254,10 +1222,6 @@ jm_fit_components <- function(p, formula, run_dir) {
     fixed_formula = formula,
     covariance = "ML initialization only; 4.1 REML/person-clustered LME retains its saved spline specification"
   )
-  jm_save(components, file.path(run_dir, "components.rds"))
-  capture.output(summary(accepted), file = file.path(run_dir, "longitudinal_summary.txt"))
-  capture.output(summary(cox), file = file.path(run_dir, "cox_summary.txt"))
-  capture.output(print(zph), file = file.path(run_dir, "cox_ph_diagnostics.txt"))
   components
 }
 

@@ -3,8 +3,6 @@
 #          Health Professionals Follow-up Study
 # Script: 2_6_create_riskset_individual_types.R
 # Author:  Nemo Zhou
-# Date started:      2026-09-29
-# Date last updated: 2026-12-10 (cluster paths)
 #
 # Purpose:
 #   Independently match six first-cancer site cohorts to cancer-free risk-set
@@ -1008,43 +1006,6 @@ save_riskset_match <- function(matched_result, output_path, label) {
   )
   if (!dir.exists(diagnostics_dir)) dir.create(diagnostics_dir, recursive = TRUE)
   output_stem <- tools::file_path_sans_ext(basename(output_path))
-  write.csv(matched_result$diagnostics,
-    file.path(diagnostics_dir, paste0(output_stem, "_yield.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$fail_diagnostics,
-    file.path(diagnostics_dir, paste0(output_stem, "_failed_criteria.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$inactive_cases,
-    file.path(diagnostics_dir, paste0(output_stem, "_inactive_cases.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$unmatched_cases,
-    file.path(diagnostics_dir, paste0(output_stem, "_unmatched_cases.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$reuse_diagnostics,
-    file.path(diagnostics_dir, paste0(output_stem, "_control_reuse.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$post_own_cancer_diagnostics,
-    file.path(diagnostics_dir, paste0(output_stem, "_post_own_cancer.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$visit_support_diagnostics,
-    file.path(diagnostics_dir, paste0(output_stem, "_visit_support.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$outcome_support,
-    file.path(diagnostics_dir, paste0(output_stem, "_outcome_support.csv")), row.names = FALSE)
-  write.csv(
-    matched_result$assignments %>% filter(!contributes_fi),
-    file.path(diagnostics_dir, paste0(output_stem, "_zero_fi_assignments.csv")),
-    row.names = FALSE
-  )
-  write.csv(matched_result$set_integrity,
-    file.path(diagnostics_dir, paste0(output_stem, "_set_integrity.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$caliper_integrity,
-    file.path(diagnostics_dir, paste0(output_stem, "_caliper_integrity.csv")),
-    row.names = FALSE)
-  write.csv(matched_result$balance_diagnostics,
-    file.path(diagnostics_dir, paste0(output_stem, "_balance.csv")),
-    row.names = FALSE)
   write.csv(matched_result$gate_status,
     file.path(diagnostics_dir, paste0(output_stem, "_gate_g4.csv")),
     row.names = FALSE)
@@ -1056,16 +1017,6 @@ save_riskset_match <- function(matched_result, output_path, label) {
   matched_result$run_metadata$assignment_md5 <- unname(tools::md5sum(assignment_path))
   saveRDS(matched_result$run_metadata,
     file.path(diagnostics_dir, paste0(output_stem, "_run_metadata.rds")))
-  saveRDS(
-    list(
-      scaling = matched_result$scaling_metadata,
-      run = matched_result$run_metadata,
-      balance = matched_result$balance_diagnostics,
-      set_integrity = matched_result$set_integrity,
-      caliper_integrity = matched_result$caliper_integrity
-    ),
-    file.path(diagnostics_dir, paste0(output_stem, "_matching_metadata.rds"))
-  )
 
   cat("\n", label, "\n", sep = "")
   cat("Saved matched dataset to: ", output_path, "\n", sep = "")
@@ -1082,7 +1033,7 @@ save_riskset_match <- function(matched_result, output_path, label) {
     Group = matched_result$matched_long$Group))
   cat("\nMatching diagnostics:\n")
   print(matched_result$diagnostics)
-  cat("\nDiagnostic CSVs written to: ", diagnostics_dir, "\n", sep = "")
+  cat("\nFiles required by joint modeling written to: ", diagnostics_dir, "\n", sep = "")
 }
 
 project_dir <- hpfs_project_root()
