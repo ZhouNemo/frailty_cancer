@@ -32,12 +32,11 @@
 # The separate 4.5 LME comparator retains its saved spline, sample and profile.
 # No fitted LME output is required for preparation; historical results are preserved.
 #
-# Interface: HPFS_PROJECT_ROOT; JM_PROFILE=prepare (default), pilot, or full.
+# Interface: HPFS_PROJECT_ROOT.
 # Source-safe: sourcing defines functions; Rscript or main() runs the workflow.
-# Nemo runs pilot/full; prepare fits no models. No pilot subsampling.
-# Outputs: Results/cancer/data/8.1_joint_model_overall/<profile>/latest/.
+# Outputs: Results/cancer/data/8.1_joint_model_overall/full/latest/.
 # Retain the model, main summaries and the metadata needed to interpret them.
-# A successful run replaces the previous output for the same cohort and profile.
+# A successful run replaces the previous output for the same cohort.
 # =============================================================================
 # 1. Settings ---------------------------------------------------------
 project_dir <- Sys.getenv(
@@ -74,10 +73,9 @@ library(splines)
 
 # 3. Main workflow -------------------------------------------------------------
 # Read the complete task here. The supporting functions are defined below.
-main <- function() jm_run(project_dir, jm_profile())
+main <- function() jm_run(project_dir)
 
-jm_run <- function(project_dir, profile = jm_profile()) {
-  profile <- jm_profile(profile)
+jm_run <- function(project_dir) {
   run_dir <- jm_new_run(
     file.path(
       project_dir,
@@ -85,15 +83,14 @@ jm_run <- function(project_dir, profile = jm_profile()) {
       "cancer",
       "data",
       "8.1_joint_model_overall"
-    ),
-    profile
+    )
   )
   on.exit(unlink(run_dir, recursive = TRUE), add = TRUE)
   output_dir <- file.path(dirname(run_dir), "latest")
   message("JM output directory: ", output_dir)
   started <- Sys.time()
   status <- list(
-    profile = profile,
+    profile = "full",
     alignment_model_id = jm_alignment_model,
     status = "preparing",
     started = started,
@@ -102,7 +99,7 @@ jm_run <- function(project_dir, profile = jm_profile()) {
   )
   # 3.1. Load data and check inputs
   x <- jm_validate_inputs(project_dir)
-  config <- jm_configuration(x$metadata, profile, x$provenance, project_dir)
+  config <- jm_configuration(x$metadata, x$provenance, project_dir)
   status$convergence_policy <- config$convergence_policy
   jm_save(x$provenance, file.path(run_dir, "provenance.rds"))
   jm_save(x$metadata, file.path(run_dir, "canonical_M2_alignment_metadata.rds"))
@@ -139,7 +136,6 @@ jm_run <- function(project_dir, profile = jm_profile()) {
   # 3.4. Prepare all assignments after the date policy is resolved
   p <- jm_prepare(x$matched, x$panel, x$assignments)
   jm_balance(x$matched, p)
-  # pilot and full also prepare every assignment; no pilot subsampling.
   support <- jm_support(p$long)
   formula <- jm_formula(x$metadata)
   config$prediction_window <- support$window
@@ -168,17 +164,7 @@ jm_run <- function(project_dir, profile = jm_profile()) {
   )
   status$observations <- nrow(p$long)
   rm(x)
-  if (profile == "prepare") {
-    jm_save(p[c("long", "survival")], file.path(run_dir, "prepared_data.rds"))
-    status$status <- "prepared_no_models_fitted"
-    status$completed <- Sys.time()
-    jm_save(status, file.path(run_dir, "run_status.rds"))
-    jm_publish_run(run_dir)
-    message("Preparation complete; no models fitted. ", output_dir)
-    return(invisible(output_dir))
-  }
-  # Nemo explicitly runs the frequentist profiles. All assignments remain;
-  # a person-clustered sandwich covers the complete joint estimate.
+  # A person-clustered sandwich covers the complete joint estimate.
   jm_require_frequentist_backend()
   status$estimation_framework <- "frequentist_joint_ML"
   status$uncertainty_method <- "person_clustered_sandwich_CR0"
@@ -200,21 +186,15 @@ jm_run <- function(project_dir, profile = jm_profile()) {
       call. = FALSE)
   }
   jm_save(fit, file.path(subdir, "joint_model.rds"))
-  inference_status <- if (profile == "pilot") {
-    "NON_INFERENTIAL_PILOT"
-  } else {
-    "numerical_checks_passed_pending_quadrature_and_fit_review"
-  }
-  if (profile == "full") {
-    sums <- jm_frequentist_summaries(fit, design)
-    sums$inference_status <- inference_status
-    jm_save(sums, file.path(subdir, "frequentist_summaries.rds"))
-    for (q in c("curves", "theta", "associations", "group_mortality_hr", "baseline_hazards")) {
-      table <- sums[[q]]
-      table$inference_status <- rep(inference_status, nrow(table))
-      table$interval_type <- rep("pointwise person-clustered sandwich confidence interval", nrow(table))
-      jm_write_csv(table, file.path(subdir, paste0("joint_", q, ".csv")))
-    }
+  inference_status <- "numerical_checks_passed_pending_quadrature_and_fit_review"
+  sums <- jm_frequentist_summaries(fit, design)
+  sums$inference_status <- inference_status
+  jm_save(sums, file.path(subdir, "frequentist_summaries.rds"))
+  for (q in c("curves", "theta", "associations", "group_mortality_hr", "baseline_hazards")) {
+    table <- sums[[q]]
+    table$inference_status <- rep(inference_status, nrow(table))
+    table$interval_type <- rep("pointwise person-clustered sandwich confidence interval", nrow(table))
+    jm_write_csv(table, file.path(subdir, paste0("joint_", q, ".csv")))
   }
   result <- list(status = inference_status, numerical_checks_passed = passed,
     estimation_framework = "frequentist_joint_ML", uncertainty_method = "person_clustered_sandwich_CR0",
@@ -222,11 +202,7 @@ jm_run <- function(project_dir, profile = jm_profile()) {
     error = fit$uncertainty$error)
   jm_save(result, file.path(subdir, "status.rds"))
   status$model_status <- list(value_slope = result)
-  status$status <- if (profile == "pilot") {
-    "pilot_completed_no_final_inference"
-  } else {
-    "completed_pending_quadrature_and_fit_review"
-  }
+  status$status <- "completed_pending_quadrature_and_fit_review"
   status$completed <- Sys.time()
   status$inference <- "Working-model person-clustered confidence intervals require numerical, quadrature and substantive fit review; no demonstrated correction of selection or point-estimate bias."
   jm_save(status, file.path(run_dir, "run_status.rds"))
@@ -376,11 +352,6 @@ jm_assert <- function(ok, message, audit = NULL, audit_name = "validation_failur
   ))
 }
 jm_numeric <- function(x) suppressWarnings(as.numeric(as.character(x)))
-jm_profile <- function(x = Sys.getenv("JM_PROFILE", "prepare")) {
-  jm_assert(length(x) == 1L && x %in% c("prepare", "pilot", "full"),
-    "JM_PROFILE must be exactly prepare, pilot, or full.")
-  x
-}
 jm_write_csv <- function(x, path) utils::write.csv(x, path, row.names = FALSE, na = "")
 jm_save <- function(x, path) {
   tmp <- paste0(path, ".tmp")
@@ -388,9 +359,8 @@ jm_save <- function(x, path) {
   jm_assert(file.rename(tmp, path), paste("Could not commit checkpoint:", path))
 }
 # Stage outputs on the same filesystem so a completed run can replace the last one.
-jm_new_run <- function(root, profile) {
-  profile <- jm_profile(profile)
-  parent <- file.path(root, profile)
+jm_new_run <- function(root) {
+  parent <- file.path(root, "full")
   dir.create(parent, recursive = TRUE, showWarnings = FALSE)
   staging_dir <- tempfile(".staging-", parent)
   jm_assert(dir.create(staging_dir), "Could not create the joint-model staging directory.")
@@ -1315,7 +1285,7 @@ jm_design <- function(p, formula, support) {
 }
 
 
-jm_configuration <- function(metadata, profile, provenance, project_dir) {
+jm_configuration <- function(metadata, provenance, project_dir) {
   list(
     schema_version = 9L,
     analysis_id = "8.1_joint_model_overall",
@@ -1326,13 +1296,13 @@ jm_configuration <- function(metadata, profile, provenance, project_dir) {
     convergence_policy = "JM_documented_criteria_v1",
     assignment_policy = "all_matched_assignments",
     missing_covariate_policy = .model_covariate_policy,
-    fitting_status = "Nemo_runs_frequentist_profiles_pending_validation",
+    fitting_status = "pending_validation",
     estimation_framework = "frequentist_joint_ML",
     uncertainty_method = "person_clustered_sandwich_CR0",
     cluster_key = "id",
     original_comparator = "4.5 REML LME with its recorded covariance and spline specification",
     alignment_model_id = jm_alignment_model,
-    profile = profile,
+    profile = "full",
     seed = 20260703L,
     selected_cohort = "all original matched assignments before assignment-specific FI/M2 exclusions",
     time_origin = "index; survival conditional on alive at index; pre-index FI retained as history",
@@ -1354,7 +1324,7 @@ jm_configuration <- function(metadata, profile, provenance, project_dir) {
     group_mortality_hr_status = "not_defined_group_stratified_baseline",
     theta_times = c(-8, 0, 8),
     hazard_regularization = "unpenalized ML; Bayesian second-difference smoothing prior removed",
-    optimization = jm_frequentist_control(profile),
+    optimization = jm_frequentist_control(),
     validation_status = "model-free checks do not establish convergence, coverage or working-objective validity",
     input_hashes = provenance$hashes,
     script_hashes = hpfs_source_manifest("joint_modeling", project_dir),
@@ -1401,10 +1371,8 @@ jm_require_frequentist_backend <- function() {
   invisible(actual)
 }
 
-jm_frequentist_control <- function(profile) {
-  jm_profile(profile)
-  list(iter.EM = if (profile == "pilot") 10L else 120L,
-    iter.qN = if (profile == "pilot") 40L else 350L,
+jm_frequentist_control <- function() {
+  list(iter.EM = 120L, iter.qN = 350L,
     # Three points per random effect give nine intercept/slope combinations.
     # Accuracy still requires comparison with higher-point fits.
     only.EM = FALSE, optimizer = "optim", typeGH = "adaptive", GHk = 3L,
@@ -1448,7 +1416,7 @@ jm_mortality_formula <- function(stratified = TRUE) {
     paste(terms, collapse = " + ")), env = asNamespace("survival"))
 }
 
-jm_frequentist_matrices <- function(p, formula, structure = "value_slope", control = jm_frequentist_control("full")) {
+jm_frequentist_matrices <- function(p, formula, structure = "value_slope", control = jm_frequentist_control()) {
   jm_validate_prepared_clock(p)
   jm_require_frequentist_backend()
   jm_assert(identical(structure, "value_slope"), "Unknown FI-mortality association.")
@@ -1694,9 +1662,14 @@ jm_fit_frequentist <- function(components, p, formula, config, structure) {
     identical(config$convergence_policy, "JM_documented_criteria_v1") &&
     identical(config$baseline_hazard, jm_baseline_hazard_specification()),
     "New fits require the group-stratified baseline-hazard configuration and documented JM convergence policy (schema 9).")
+  run_controls <- jm_frequentist_control()
+  iteration_controls <- c("iter.EM", "iter.qN")
+  jm_assert(identical(config$profile, "full") &&
+    identical(config$optimization[iteration_controls], run_controls[iteration_controls]),
+    "Joint fitting requires the configured estimation iteration limits.")
   default_controls <- c("tol1", "tol2", "tol3", "numeriDeriv", "eps.Hes")
   jm_assert(identical(config$optimization[default_controls],
-    jm_frequentist_control(config$profile)[default_controls]),
+    run_controls[default_controls]),
     "New fits require JM's documented convergence and Hessian defaults.")
   jm_assert(identical(config$analysis_id, "8.1_joint_model_overall") &&
     identical(config$association_structure, "value_slope") &&
