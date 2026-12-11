@@ -1,0 +1,611 @@
+---
+title: "Cancer cohort joint-model results: 8.1–8.6"
+author: "Nemo Zhou"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    self_contained: true
+    theme: readable
+params:
+  run_dirs: null
+  run_dir: null
+knit: >-
+  (function(inputFile, encoding) {
+    project <- normalizePath(Sys.getenv("HPFS_PROJECT_ROOT", path.expand("~/Frailty")), mustWork = TRUE)
+    output_dir <- file.path(project, "Results", "cancer", "visuals")
+    dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+    rmarkdown::render(inputFile, encoding = encoding,
+      output_file = "8.1_joint_model_results.html", output_dir = output_dir)
+  })
+---
+
+<!--
+Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
+Script: 8.1_joint_model_report.Rmd
+Author: Nemo Zhou
+Purpose: Display paired FI trajectories/case-minus-control differences, original
+M2 LME comparisons, and FI–mortality associations for five grouped cohorts and
+four separately fitted individual sites. Append descriptive Kaplan–Meier curves
+with two cohorts per row; omit coefficient tables and baseline-hazard displays.
+Inputs: Saved cluster full runs from 3.1–3.6 and optional original M2 artifacts.
+Read the fixed full/latest folder for each cohort or site. Use the cluster's
+saved survival summaries when Kaplan–Meier curves are unavailable.
+Named params$run_dirs overrides selection; run_dir/JM_RUN_DIR selects overall.
+Unknown keys and duplicate run assignments fail. Source/input checks remain
+active. Unavailable results are identified per cohort, without changing status.
+No analysis script is sourced; no model, matching, prediction method or new
+uncertainty fit runs. Existing analytic artifacts are preserved.
+Output: Self-contained Results/cancer/visuals/8.1_joint_model_results.html,
+replaced on each rerun. Temporary
+SVGs are embedded; no persistent PNG files or diagnostic data are written.
+-->
+
+```{r setup, include=FALSE}
+# 1. Settings ------------------------------------------------------------------
+project_dir <- normalizePath(
+  Sys.getenv("HPFS_PROJECT_ROOT", path.expand("~/Frailty")),
+  mustWork = TRUE
+)
+results_dir <- file.path(project_dir, "Results", "cancer", "data")
+group_colors <- c(Control = "#0072B2", "Cancer Case" = "#D55E00")
+model_colors <- c("Original M2 LME" = "#6A3D9A", "Joint FI value + slope" = "#D55E00")
+
+# Each row identifies one independent joint fit and its original LME comparator.
+report_cohorts <- data.frame(
+  key = c("overall", "high_burden", "low_moderate_burden", "smoking_related",
+    "obesity_related", "lung", "colorectal", "prostate", "bladder"),
+  label = c("Overall cancer", "High burden", "Low/moderate burden", "Smoking-related",
+    "Obesity-related", "Lung/trachea/bronchus", "Colorectal/anal", "Prostate", "Bladder"),
+  cohort = c("All Cancer Cohort", "High Burden Cohort", "Low/Moderate Burden Cohort",
+    "Smoking-Related Cancer Cohort", "Obesity-Related Cancer Cohort",
+    "Lung/Trachea/Bronchus Cancer Cohort", "Colorectal/Anal Cancer Cohort",
+    "Prostate Cancer Cohort", "Bladder Cancer Cohort"),
+  analysis_id = c("8.1_joint_model_overall", "8.2_joint_model_high_burden",
+    "8.3_joint_model_low_moderate_burden", "8.4_joint_model_smoking_related",
+    "8.5_joint_model_obesity_related", paste0("8.6_joint_model_",
+      c("lung", "colorectal", "prostate", "bladder"))),
+  output_root = c("8.1_joint_model_overall", "8.2_joint_model_high_burden",
+    "8.3_joint_model_low_moderate_burden", "8.4_joint_model_smoking_related",
+    "8.5_joint_model_obesity_related", paste0("8.6_joint_model_individual_types/",
+      c("lung", "colorectal", "prostate", "bladder"))),
+  specification_id = c("8.1_overall_fixed_knots_v1", "8.2_high_burden_fixed_knots_v1",
+    "8.3_low_moderate_burden_fixed_knots_v1", "8.4_smoking_related_fixed_knots_v1",
+    "8.5_obesity_related_fixed_knots_v1", paste0("8.6_",
+      c("lung", "colorectal", "prostate", "bladder"), "_fixed_knots_v1")),
+  lme_prefix = c("4.5", "4.1", "4.1", "4.2", "4.3", "4.7_lung",
+    "4.7_colorectal", "4.7_prostate", "4.7_bladder"),
+  stringsAsFactors = FALSE
+)
+
+# 2. Packages ------------------------------------------------------------------
+library(ggplot2)
+library(patchwork)
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
+  dev = "svglite", fig.path = file.path(tempdir(), "hpfs_joint_combined_report", ""),
+  fig.width = 14, fig.height = 5.8)
+knitr::opts_knit$set(root.dir = project_dir)
+
+# 3. Main workflow -------------------------------------------------------------
+# Load each cohort independently. A missing or invalid run must remain visible
+# and must not prevent displaying independently validated cohorts.
+report_load_all <- function(run_dirs = NULL, run_dir = NULL) {
+  selected <- report_select_runs(run_dirs, run_dir)
+  cohorts <- setNames(vector("list", nrow(report_cohorts)), report_cohorts$key)
+  for (i in seq_len(nrow(report_cohorts))) {
+    cohort <- report_cohorts[i, ]
+    path <- selected[[cohort$key]]
+    result <- list(settings = cohort, run_dir = path, status = NULL,
+      available = FALSE, reason = "No full run is saved for this cohort.")
+    if (nzchar(path)) {
+      status_path <- file.path(path, "run_status.rds")
+      if (file.exists(status_path)) {
+        result$status <- tryCatch(report_read_rds(status_path), error = function(error) NULL)
+      }
+      loaded <- tryCatch(report_load_joint(path, cohort),
+        error = function(error) list(error = conditionMessage(error)))
+      if (!is.null(loaded$error)) {
+        result$reason <- loaded$error
+      } else {
+        result <- c(result[c("settings", "run_dir")], loaded)
+      }
+    }
+    if (isTRUE(result$available)) {
+      # Compare only with the same cohort's saved original M2, never an initializer.
+      comparison <- tryCatch(report_load_lme(result),
+        error = function(error) list(error = conditionMessage(error)))
+      result$comparison <- comparison
+    }
+    cohorts[[cohort$key]] <- result
+  }
+  cohorts
+}
+
+# 4. Supporting functions ------------------------------------------------------
+# Record the exact files read. Cache repeated upstream hashes while loading;
+# verify them again after all displays so a changing input cannot pass unnoticed.
+report_input_hashes <- character()
+report_hash <- function(paths) {
+  paths <- normalizePath(paths, mustWork = TRUE)
+  missing <- setdiff(paths, names(report_input_hashes))
+  if (length(missing)) {
+    report_input_hashes[missing] <<- unname(tools::md5sum(missing))
+  }
+  unname(report_input_hashes[paths])
+}
+report_read_rds <- function(path) {
+  report_hash(path)
+  readRDS(path)
+}
+report_read_csv <- function(path) {
+  report_hash(path)
+  utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE)
+}
+hpfs_validate_source_manifest <- function(manifest, required = TRUE) {
+  if (is.null(manifest) && !required) return(invisible("historical_manifest_not_recorded"))
+  if (is.null(manifest) || !length(manifest) || is.null(names(manifest)) ||
+      anyDuplicated(names(manifest))) stop("Missing or invalid generating-source manifest.")
+  actual <- report_hash(file.path(project_dir, names(manifest)))
+  if (!identical(actual, unname(as.character(manifest)))) {
+    stop("Saved artifacts use different complete generating scripts. Historical hashes are preserved; current-source validation failed.")
+  }
+  invisible(TRUE)
+}
+
+report_select_runs <- function(run_dirs = NULL, run_dir = NULL) {
+  selected <- setNames(rep("", nrow(report_cohorts)), report_cohorts$key)
+  # A cluster script publishes to latest after finishing a successful full run.
+  for (i in seq_len(nrow(report_cohorts))) {
+    candidate <- file.path(results_dir, report_cohorts$output_root[i], "full", "latest")
+    if (dir.exists(candidate)) selected[i] <- candidate
+  }
+  if (is.null(run_dir) || !nzchar(run_dir)) run_dir <- Sys.getenv("JM_RUN_DIR", "")
+  if (nzchar(run_dir)) selected[["overall"]] <- run_dir
+  if (!is.null(run_dirs)) {
+    if (is.null(names(run_dirs)) || any(!nzchar(names(run_dirs))) ||
+        anyDuplicated(names(run_dirs)) || any(!names(run_dirs) %in% names(selected))) {
+      stop("run_dirs must have unique cohort keys from report_cohorts$key.")
+    }
+    for (key in names(run_dirs)) {
+      path <- run_dirs[[key]]
+      if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
+        stop("Each run_dirs entry must contain one explicit saved-run directory.")
+      }
+      selected[[key]] <- path
+    }
+  }
+  for (key in names(selected)) {
+    if (nzchar(selected[[key]])) {
+      selected[[key]] <- path.expand(selected[[key]])
+      if (!grepl("^/", selected[[key]])) selected[[key]] <- file.path(project_dir, selected[[key]])
+      selected[[key]] <- normalizePath(selected[[key]], mustWork = FALSE)
+    }
+  }
+  chosen <- selected[nzchar(selected)]
+  if (anyDuplicated(chosen)) stop("A saved run cannot be assigned to multiple cohorts.")
+  selected
+}
+
+report_check_intervals <- function(data, keys, label) {
+  required <- unique(c(keys, "estimate", "lower", "upper"))
+  if (is.null(data) || !nrow(data) || !all(required %in% names(data))) {
+    stop(label, " is missing required saved plotting rows or columns.")
+  }
+  if (anyNA(data[keys]) || anyDuplicated(data[keys]) ||
+      ("time" %in% keys && any(!is.finite(data$time)))) stop(label, " has invalid or duplicate plotting keys.")
+  values <- as.matrix(data[c("estimate", "lower", "upper")])
+  if (!all(is.finite(values)) || any(data$lower > data$estimate) ||
+      any(data$estimate > data$upper)) stop(label, " has invalid saved intervals.")
+  invisible(TRUE)
+}
+
+report_validate_provenance <- function(config, provenance, metadata) {
+  if (is.null(provenance$paths) || is.null(provenance$hashes) ||
+      !identical(names(provenance$paths), names(provenance$hashes)) ||
+      !identical(report_hash(provenance$paths), unname(as.character(provenance$hashes))) ||
+      !identical(config$input_hashes, provenance$hashes)) {
+    stop("Selected joint run inputs differ from their recorded fingerprints.")
+  }
+  hpfs_validate_source_manifest(config$script_hashes)
+  paths <- provenance$paths
+  if (!all(c("matched", "assignments", "gate", "matching") %in% names(paths))) {
+    stop("Joint provenance is missing matched-input or assignment-ledger records.")
+  }
+  gate <- report_read_csv(paths[["gate"]])
+  matching <- report_read_rds(paths[["matching"]])
+  if (!nrow(gate) || !"gate_pass" %in% names(gate) ||
+      !all(as.logical(gate$gate_pass) %in% TRUE)) stop("Matching Gate G4 did not pass.")
+  if (!identical(matching$eligibility_version, "no_fi_requirement_v1") ||
+      !identical(matching$fi_requirement, "none") ||
+      !identical(matching$cohort_entry_rule, "first_participated_analytic_cycle_return") ||
+      !isTRUE(matching$control_entry_on_or_before_index)) stop("Incompatible matching eligibility metadata.")
+  hpfs_validate_source_manifest(matching$source_manifest, required = FALSE)
+  if (!identical(unname(as.character(matching$output_md5)), report_hash(paths[["matched"]])) ||
+      !identical(unname(as.character(matching$assignment_md5)), report_hash(paths[["assignments"]])) ||
+      !identical(unname(as.character(metadata$input_md5)), report_hash(paths[["matched"]])) ||
+      !identical(unname(as.character(metadata$assignment_md5)), report_hash(paths[["assignments"]]))) {
+    stop("Matching or spline metadata does not match the saved matched input and ledger.")
+  }
+  invisible(TRUE)
+}
+
+report_released_summary <- function(status, model_status, summaries) {
+  if (!identical(status$profile, "full") ||
+      !identical(status$status, "completed_pending_quadrature_and_fit_review") ||
+      is.null(model_status) || is.null(summaries) ||
+      !isTRUE(model_status$numerical_checks_passed)) return(NULL)
+  release_status <- "numerical_checks_passed_pending_quadrature_and_fit_review"
+  if (!identical(model_status$status, release_status) ||
+      !identical(summaries$inference_status, model_status$status)) {
+    stop("Saved summary and model interpretation statuses disagree; no intervals can be displayed.")
+  }
+  summaries
+}
+
+report_scale_associations <- function(data) {
+  if (is.null(data) || nrow(data) != 2L ||
+      !setequal(data$association, c("current_value", "slope"))) stop("Both FI value and slope associations are required.")
+  report_check_intervals(data, "association", "FI–mortality associations")
+  data$display_increment <- ifelse(data$association == "current_value", 0.1, 0.01)
+  data$display_label <- ifelse(data$association == "current_value",
+    "FI level: per 0.1 higher FI", "FI slope: per 0.01 FI/year higher slope")
+  data$display_hr <- exp(data$display_increment * data$estimate)
+  data$display_lower <- exp(data$display_increment * data$lower)
+  data$display_upper <- exp(data$display_increment * data$upper)
+  if (!all(is.finite(as.matrix(data[c("display_hr", "display_lower", "display_upper")])))) {
+    stop("Nonfinite rescaled FI–mortality intervals.")
+  }
+  data
+}
+
+report_coefficient_table <- function(fit, block) {
+  coefficients <- fit$coefficients[[block]]
+  covariance <- fit$uncertainty$covariance
+  if (is.null(coefficients) || is.null(covariance)) stop("Missing final joint coefficients or CR0 covariance.")
+  columns <- paste0(if (block == "betas") "Y." else "T.", names(coefficients))
+  if (!all(columns %in% colnames(covariance)) || !all(columns %in% rownames(covariance))) {
+    stop("Joint coefficient covariance columns differ.")
+  }
+  se <- sqrt(diag(covariance[columns, columns, drop = FALSE]))
+  if (any(!is.finite(se)) || any(se <= 0) || any(!is.finite(coefficients))) {
+    stop("Invalid final joint coefficient estimates or covariance.")
+  }
+  data.frame(parameter = names(coefficients), estimate = as.numeric(coefficients),
+    se = se, lower = as.numeric(coefficients) - 1.96 * se,
+    upper = as.numeric(coefficients) + 1.96 * se, row.names = NULL)
+}
+
+report_load_joint <- function(run_dir, cohort) {
+  status <- report_read_rds(file.path(run_dir, "run_status.rds"))
+  config <- report_read_rds(file.path(run_dir, "configuration.rds"))
+  metadata <- report_read_rds(file.path(run_dir, "canonical_M2_alignment_metadata.rds"))
+  provenance <- report_read_rds(file.path(run_dir, "provenance.rds"))
+  # Older models retain their stored specification and are never relabeled df 4.
+  # This consolidated report displays the requested current cohort family only.
+  expected_schema <- if (cohort$key == "high_burden") 7L else 9L
+  if (!identical(config$analysis_id, cohort$analysis_id) ||
+      !identical(config$cohort, cohort$cohort) || !identical(config$schema_version, expected_schema) ||
+      !identical(config$spline_df, 4L) || !identical(config$knots, c(-4, 0, 4)) ||
+      !identical(config$association_structure, "value_slope") ||
+      !identical(config$random_structure, "correlated_intercept_slope") ||
+      !identical(config$assignment_policy, "all_matched_assignments") ||
+      !identical(config$estimation_framework, "frequentist_joint_ML") ||
+      !identical(config$uncertainty_method, "person_clustered_sandwich_CR0") ||
+      !identical(config$convergence_policy, "JM_documented_criteria_v1") ||
+      !identical(config$baseline_hazard$stratified_by, "Group") ||
+      !identical(config$cluster_key, "id")) stop("This run does not describe the requested current cohort/specification; historical results were not relabeled.")
+  if (!identical(config$profile, status$profile)) stop("Configuration and run profiles disagree.")
+  if (!identical(config$date_policy$status, "resolved") ||
+      !identical(config$date_policy$policy_id, "same_month_death_half_month_v1")) {
+    stop("The saved run does not use the approved resolved date policy.")
+  }
+  if (!identical(metadata$specification_id, cohort$specification_id) ||
+      !identical(metadata$cohort, cohort$cohort) || !identical(metadata$spline_df, config$spline_df) ||
+      !identical(metadata$knots, config$knots) ||
+      !identical(metadata$boundary_knots, config$boundary_knots) ||
+      !identical(metadata$model_scaling$M2_full_spline, config$canonical_scaling)) {
+    stop("Saved local spline/scaling metadata differs from its cohort configuration.")
+  }
+  report_validate_provenance(config, provenance, metadata)
+  model_status_path <- file.path(run_dir, "value_slope/status.rds")
+  summary_path <- file.path(run_dir, "value_slope/frequentist_summaries.rds")
+  model_status <- if (file.exists(model_status_path)) report_read_rds(model_status_path) else NULL
+  saved <- if (file.exists(summary_path)) report_read_rds(summary_path) else NULL
+  summaries <- report_released_summary(status, model_status, saved)
+  if (is.null(summaries)) {
+    reason <- paste("No eligible full-run interval summaries. Saved run status:", status$status)
+    if (!is.null(model_status$status)) reason <- paste(reason, "Model status:", model_status$status)
+    if (!is.null(status$error)) reason <- paste(reason, status$error)
+    return(list(status = status, config = config, available = FALSE, reason = reason))
+  }
+  curves <- summaries$curves
+  report_check_intervals(curves, c("quantity", "time"), "Joint FI curves")
+  if (!all(c("case", "control", "difference") %in% curves$quantity)) stop("Saved paired FI curves or case–control differences are missing.")
+  times <- split(curves$time, curves$quantity)
+  if (!identical(sort(times$case), sort(times$control)) ||
+      !identical(sort(times$case), sort(times$difference))) stop("FI trajectory and difference time grids disagree.")
+  # Difference uncertainty is already covariance-aware. Never subtract separate
+  # case/control confidence limits or assume those predictions are independent.
+  summaries$associations <- report_scale_associations(summaries$associations)
+  report_check_intervals(summaries$baseline_hazards, c("Group", "time"), "Joint baseline hazards")
+  fit <- report_read_rds(file.path(run_dir, "value_slope/joint_model.rds"))
+  longitudinal <- report_coefficient_table(fit, "betas")
+  mortality <- report_coefficient_table(fit, "gammas")
+  mortality$hr <- exp(mortality$estimate)
+  mortality$hr_lower <- exp(mortality$lower)
+  mortality$hr_upper <- exp(mortality$upper)
+  rm(fit)
+  # Read only the saved descriptive survival object; do not print or substitute
+  # Cox/LME initializer coefficients for final joint-model estimates.
+  components_path <- file.path(run_dir, "components.rds")
+  km <- NULL
+  if (file.exists(components_path)) {
+    components <- report_read_rds(components_path)
+    km <- components$km
+    rm(components)
+  }
+  survival_summary_path <- file.path(run_dir, "survival_summary.csv")
+  survival_summary <- NULL
+  if (file.exists(survival_summary_path)) {
+    survival_summary <- report_read_csv(survival_summary_path)
+  }
+  list(status = status, config = config, metadata = metadata, summaries = summaries,
+    longitudinal = longitudinal, mortality = mortality, km = km,
+    survival_summary = survival_summary,
+    available = TRUE, reason = "Provisional full run; quadrature and substantive-fit review pending.")
+}
+
+report_load_lme <- function(joint) {
+  cohort <- joint$settings
+  prefix <- file.path(results_dir, cohort$lme_prefix)
+  metadata_path <- paste0(prefix, "_spline_metadata.rds")
+  status_path <- paste0(prefix, "_spline_model_status.csv")
+  predictions_path <- paste0(prefix, "_spline_predicted_trajectories.csv")
+  if (!all(file.exists(c(metadata_path, status_path, predictions_path)))) {
+    stop("Original M2 LME files are unavailable on this cluster.")
+  }
+  metadata <- report_read_rds(metadata_path)[[cohort$cohort]]
+  if (is.null(metadata)) stop("Original M2 LME metadata is missing for this cohort.")
+  hpfs_validate_source_manifest(metadata$source_manifest, required = FALSE)
+  if (!identical(metadata$cohort, cohort$cohort) ||
+      !identical(metadata$input_md5, joint$metadata$input_md5) ||
+      !identical(metadata$assignment_md5, joint$metadata$assignment_md5) ||
+      !identical(metadata$missing_covariate_policy, joint$config$missing_covariate_policy)) {
+    stop("Original LME cohort, matched inputs or missingness policy differ from the joint run.")
+  }
+  status <- report_read_csv(status_path)
+  status <- status[status$Cohort == cohort$cohort & status$model_id == "M2_full_spline", , drop = FALSE]
+  if (nrow(status) != 1L || status$status != "fit") stop("Original M2 LME fit is unavailable or ambiguous.")
+  predictions <- report_read_csv(predictions_path)
+  predictions <- predictions[predictions$Cohort == cohort$cohort &
+    predictions$model_id == "M2_full_spline", , drop = FALSE]
+  curves <- data.frame(Group = predictions$Group, time = predictions$Age_Centered,
+    estimate = predictions$pred, lower = predictions$lwr, upper = predictions$upr,
+    model = "Original M2 LME")
+  report_check_intervals(curves, c("Group", "time"), "Original M2 trajectories")
+  if (!setequal(curves$Group, names(group_colors))) stop("Original M2 case/control labels differ.")
+  covariance <- unique(as.character(predictions$vcov_type))
+  if (length(covariance) != 1L || is.na(covariance)) stop("Original M2 covariance label is unavailable or ambiguous.")
+  list(curves = curves, metadata = metadata, status = status, covariance = covariance)
+}
+
+show_table <- function(data, digits = 4) {
+  print(knitr::kable(data, digits = digits, row.names = FALSE))
+  cat("\n\n")
+}
+report_note <- function(result) {
+  cat("**", result$settings$label, ":** ", result$reason, "\n\n", sep = "")
+  if (nzchar(result$run_dir)) {
+    cat("Selected run: `", result$run_dir, "`", sep = "")
+    if (!is.null(result$status)) cat("; saved status: `", result$status$status, "`", sep = "")
+    cat(".\n\n")
+  }
+}
+report_levels <- function(result) {
+  levels <- result$summaries$curves
+  levels <- levels[levels$quantity %in% c("case", "control"), , drop = FALSE]
+  levels$Group <- ifelse(levels$quantity == "case", "Cancer Case", "Control")
+  levels
+}
+report_limits <- function(values) {
+  limits <- range(values, finite = TRUE)
+  padding <- max(diff(limits) * 0.04, 0.001)
+  limits + c(-padding, padding)
+}
+
+report_pair <- function(result, trajectory_limits, difference_limits) {
+  levels <- report_levels(result)
+  differences <- result$summaries$curves
+  differences <- differences[differences$quantity == "difference", , drop = FALSE]
+  display <- differences[abs(differences$time / 2 - round(differences$time / 2)) < 1e-8, , drop = FALSE]
+  if (!nrow(display)) stop("No saved two-year FI differences for ", result$settings$label)
+  left <- ggplot(levels, aes(time, estimate, color = Group, fill = Group)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .16, color = NA) +
+    geom_line(linewidth = .65) + geom_vline(xintercept = 0, linetype = 2, color = "grey40") +
+    scale_color_manual(values = group_colors) + scale_fill_manual(values = group_colors) +
+    scale_x_continuous(breaks = seq(-20, 20, 4)) +
+    coord_cartesian(xlim = c(-20, 20), ylim = trajectory_limits) +
+    labs(title = "Joint-model predicted frailty", x = "Years relative to index", y = "Frailty index",
+      color = NULL, fill = NULL) + theme_minimal(base_size = 12) +
+    theme(legend.position = "bottom", panel.grid.minor = element_blank())
+  right <- ggplot(display, aes(time, estimate)) +
+    geom_hline(yintercept = 0, color = "grey45") +
+    geom_vline(xintercept = 0, linetype = 2, color = "grey40") +
+    geom_errorbar(aes(ymin = lower, ymax = upper), width = .3, color = "#24566b") +
+    geom_point(size = 1.6, color = "#24566b") +
+    scale_x_continuous(breaks = seq(-20, 20, 4)) +
+    coord_cartesian(xlim = c(-20, 20), ylim = difference_limits) +
+    labs(title = "Cancer case minus control", x = "Years relative to index", y = "Frailty-index difference") +
+    theme_minimal(base_size = 12) + theme(panel.grid.minor = element_blank())
+  left + right + plot_layout(ncol = 2) + plot_annotation(title = result$settings$label,
+    caption = paste0("Provisional joint ML; pointwise 95% participant-clustered CR0 intervals. Saved supported years: ",
+      paste(range(differences$time), collapse = " to "), "."))
+}
+
+report_comparison <- function(result) {
+  levels <- report_levels(result)
+  levels$model <- "Joint FI value + slope"
+  data <- rbind(result$comparison$curves,
+    levels[c("Group", "time", "estimate", "lower", "upper", "model")])
+  ggplot(data, aes(time, estimate, color = model, fill = model)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10, color = NA) +
+    geom_line(linewidth = .65) + geom_vline(xintercept = 0, linetype = 2, color = "grey40") +
+    facet_wrap(~Group, ncol = 2) + scale_color_manual(values = model_colors) +
+    scale_fill_manual(values = model_colors) + scale_x_continuous(breaks = seq(-20, 20, 4)) +
+    coord_cartesian(xlim = c(-20, 20)) + theme_minimal(base_size = 12) +
+    theme(legend.position = "bottom") +
+    labs(title = result$settings$label, x = "Years relative to index", y = "Frailty index",
+      color = NULL, fill = NULL)
+}
+
+# 5. Load and check saved results ----------------------------------------------
+report_results <- report_load_all(params$run_dirs, params$run_dir)
+available <- Filter(function(result) isTRUE(result$available), report_results)
+if (length(available)) {
+  all_levels <- do.call(rbind, lapply(available, report_levels))
+  all_differences <- do.call(rbind, lapply(available, function(result) {
+    data <- result$summaries$curves
+    data[data$quantity == "difference", , drop = FALSE]
+  }))
+  trajectory_limits <- report_limits(c(all_levels$lower, all_levels$upper))
+  difference_limits <- report_limits(c(0, all_differences$lower, all_differences$upper))
+}
+```
+
+<style>
+.main-container { max-width: 1500px; }
+.table { display: block; overflow-x: auto; max-width: 100%; }
+</style>
+
+## FI trajectories and case–control differences
+
+```{r paired-trajectories, results='asis'}
+# 6. Display the requested results only. Keep missing cohorts explicit.
+if (any(vapply(available, function(result) isTRUE(result$config$synthetic_software_qa), logical(1)))) {
+  cat("**SYNTHETIC SOFTWARE QA: test fixtures, not HPFS estimates.**\n\n")
+}
+for (result in report_results) {
+  cat("### ", result$settings$label, "\n\n", sep = "")
+  if (isTRUE(result$available)) {
+    print(report_pair(result, trajectory_limits, difference_limits))
+    cat("\nSaved full run: `", result$run_dir, "`.\n\n", sep = "")
+  } else report_note(result)
+}
+```
+
+## Comparison with the original LME
+
+Each joint model is compared with its cohort's original saved **M2 LME**:
+4.5 for overall, 4.1 for high and low/moderate burden, 4.2 for smoking-related,
+4.3 for obesity-related, and 4.7 for the four individual sites. The LME component
+used to initialize joint fitting is not the original comparator.
+
+Original LME curves retain their saved covariance and spline specification;
+joint curves use ML and participant-clustered CR0. Samples, scaling, boundaries,
+and reference profiles can differ. Differences between these curves cannot be
+attributed solely to mortality linkage and do not quantify mortality bias corrected.
+No test of the difference between methods is performed.
+
+```{r original-lme-comparison, results='asis'}
+for (result in report_results) {
+  cat("### ", result$settings$label, "\n\n", sep = "")
+  if (!isTRUE(result$available)) {
+    cat("Comparison unavailable: no eligible joint results.\n\n")
+    next
+  }
+  if (!is.null(result$comparison$error)) {
+    cat("Original LME comparison not displayed: ", result$comparison$error, "\n\n", sep = "")
+    next
+  }
+  print(report_comparison(result))
+  lme <- result$comparison
+  show_table(data.frame(analysis = c("Original M2 LME", "Joint FI value + slope"),
+    spline_df = c(lme$metadata$spline_df, result$config$spline_df),
+    internal_knots = c(paste(lme$metadata$knots, collapse = ", "), paste(result$config$knots, collapse = ", ")),
+    boundary_knots = c(paste(lme$metadata$boundary_knots, collapse = ", "), paste(result$config$boundary_knots, collapse = ", ")),
+    FI_observations = c(lme$status$n_obs, result$status$observations),
+    unique_people = c(lme$status$n_id, result$status$participants),
+    estimation = c("REML", "Joint ML"),
+    covariance = c(lme$covariance, "Participant-clustered CR0")))
+}
+```
+
+## FI–mortality association
+
+Both associations are estimated together: FI level conditional on its slope,
+and slope conditional on FI level and the remaining mortality covariates.
+Display increments are **0.1 FI** for current underlying FI and **0.01 FI/year**
+for its instantaneous slope. Hazard ratios and confidence limits are obtained
+by exponentiating the saved log-hazard coefficient and endpoints at those
+increments. These are conditional associations, not causal effects of changing FI.
+Cancer/control groups have separate baseline hazards; there is no single constant
+cancer-versus-control mortality hazard ratio.
+
+```{r mortality-association, results='asis', fig.height=7}
+if (length(available)) {
+  associations <- do.call(rbind, lapply(available, function(result) {
+    data <- result$summaries$associations
+    data$cohort <- result$settings$label
+    data
+  }))
+  associations$cohort <- factor(associations$cohort, levels = rev(report_cohorts$label))
+  print(ggplot(associations, aes(display_hr, cohort)) +
+    geom_vline(xintercept = 1, linetype = 2, color = "grey45") +
+    geom_segment(aes(x = display_lower, xend = display_upper, yend = cohort), color = "#24566b") +
+    geom_point(size = 2, color = "#24566b") +
+    facet_wrap(~display_label, scales = "free_x") + scale_x_log10() +
+    theme_minimal(base_size = 12) + labs(x = "Mortality hazard ratio (log scale)", y = NULL))
+} else cat("No eligible saved full-run FI–mortality associations are available.\n\n")
+```
+
+## Appendix
+
+### Descriptive survival
+
+The cluster saves follow-up and death summaries by matched study arm.
+Participants can contribute to multiple assignments and to both arms. Controls
+are censored at their own cancer. Follow-up otherwise ends at death or the
+common administrative cutoff. If an explicitly selected run includes saved
+Kaplan–Meier curves, they describe these same assignment contributions.
+
+```{r descriptive-survival, results='asis', fig.height=5}
+survival_plots <- list()
+for (result in available) {
+  km <- result$km
+  if (is.null(km) || !length(km$time) || is.null(km$strata)) {
+    cat("#### ", result$settings$label, "\n\n", sep = "")
+    if (is.null(result$survival_summary)) {
+      cat("Saved descriptive survival is unavailable.\n\n")
+    } else {
+      show_table(result$survival_summary, digits = 2)
+    }
+    next
+  }
+  data <- data.frame(time = km$time, survival = km$surv,
+    Group = sub("^Group=", "", rep(names(km$strata), km$strata)))
+  survival_plots[[result$settings$key]] <-
+    ggplot(data, aes(time, survival, color = Group)) + geom_step(linewidth = .65) +
+    scale_color_manual(values = group_colors) + theme_minimal(base_size = 12) +
+    theme(legend.position = "bottom") +
+    labs(title = result$settings$label, x = "Years since index", y = "Estimated survival", color = NULL)
+}
+if (length(survival_plots)) {
+  # Keep two equal-width panels per row, including an odd final cohort.
+  for (i in seq(1L, length(survival_plots), by = 2L)) {
+    row_plots <- survival_plots[i:min(i + 1L, length(survival_plots))]
+    if (length(row_plots) == 1L) row_plots <- c(row_plots, list(plot_spacer()))
+    print(wrap_plots(row_plots, ncol = 2))
+  }
+}
+if (!length(available)) cat("No eligible saved descriptive survival curves are available.\n\n")
+```
+
+```{r verify-input-integrity, include=FALSE}
+# 7. Verify that none of the inputs changed while the report was rendered.
+if (length(report_input_hashes)) {
+  final <- unname(tools::md5sum(names(report_input_hashes)))
+  if (anyNA(final) || !identical(final, unname(report_input_hashes))) {
+    stop("Report inputs changed during rendering; no completed report can be accepted.")
+  }
+}
+```
