@@ -1474,10 +1474,26 @@ jm_require_frequentist_backend <- function() {
     gauher = "0bb29d43e52c3495b0d96f7bd2c49567c52a654599f306bf9a939acf9ce0208e",
     gaussKronrod = "2e42d8b428c11bf0721b3bf656b8496d888904f7bc0e1d089e6c47480413fcb4"
   )
-  actual <- vapply(names(expected), function(nm)
-    digest::digest(body(get(nm, asNamespace("JM"))), algo = "sha256"), character(1))
-  jm_assert(identical(actual, expected), "JM source differs from inspected likelihood/score implementation.")
-  invisible(expected)
+  actual <- vapply(names(expected), function(name) {
+    implementation <- get(name, envir = asNamespace("JM"), inherits = FALSE)
+    # Source references and the session serialization setting do not identify the code.
+    digest::digest(utils::removeSource(body(implementation)), algo = "sha256",
+      serializeVersion = 2L)
+  }, character(1))
+
+  # The official Gauss-Kronrod constants round differently when R parses their
+  # decimal literals using extended precision. Require an exact hash for either
+  # representation of this function and the original hashes for the other four.
+  extended_precision_gauss_kronrod <- "dd528e15b607eac0f64430afed634792592862f46ee4381ac88e6d0881e372a6"
+  matching_hashes <- actual == expected
+  matching_hashes[["gaussKronrod"]] <- actual[["gaussKronrod"]] %in%
+    c(expected[["gaussKronrod"]], extended_precision_gauss_kronrod)
+  if (!all(matching_hashes)) {
+    mismatches <- actual[!matching_hashes]
+    stop("JM source differs from inspected likelihood/score implementation: ",
+      paste(paste0(names(mismatches), "=", mismatches), collapse = ", "), call. = FALSE)
+  }
+  invisible(actual)
 }
 
 jm_frequentist_control <- function(profile) {
