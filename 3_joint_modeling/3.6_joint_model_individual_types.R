@@ -170,7 +170,7 @@ jm_run <- function(project_dir, profile = jm_profile(), analysis) {
   # same person can still contribute usable FI. No replacement or rematching.
   # 3.4. Prepare all assignments after the date policy is resolved
   p <- jm_prepare(x$matched, x$panel, x$assignments, analysis$cohort)
-  jm_balance(x$matched, p)
+  jm_balance(x$matched, p, analysis$cohort)
   # pilot and full also prepare every assignment; no pilot subsampling.
   support <- jm_support(p$long)
   formula <- jm_formula(x$metadata)
