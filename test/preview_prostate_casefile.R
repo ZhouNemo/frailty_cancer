@@ -48,7 +48,7 @@ tabulate_prostate_cases <- function(fi, study_window_only) {
     "prostate_stage_group", "prostate_primary_treatment"
   )
   if (!all(fields %in% names(fi))) {
-    stop("Run 9_classify_cancer_events.R before tabulating the reconciled FI dataset.",
+    stop("Run 11_classify_cancer_events.R before tabulating the reconciled FI dataset.",
          call. = FALSE)
   }
 

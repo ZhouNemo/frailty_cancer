@@ -2,7 +2,7 @@
 # Author: Nemo Zhou
 # Reconstruct only nAHEIXX_noal from the nine HPFS dietary assessments.
 # Use current fixed-width files and the original SAS food lists. Keep daily
-# intakes and component points for review before linking to FI in step 7.4.
+# intakes and component points for review before linking to FI in step 08.
 
 main <- function() {
   # 1. Settings
@@ -73,7 +73,9 @@ main <- function() {
     x$meat[is.na(x$meat)] <- 0
     # 4. Compare with the historical score only after independent reconstruction.
     scored <- score_components(x, yy)
-    historical <- haven::read_sas(file.path(reference, paste0("hnahei", yy, "l.sas7bdat")),
+    # The dated SAS scores match the food definitions used for 2014 and 2018.
+    score_dir <- if (yy %in% c("14", "18")) file.path(reference, "Feb092023") else reference
+    historical <- haven::read_sas(file.path(score_dir, paste0("hnahei", yy, "l.sas7bdat")),
                                   col_select = c("id", paste0("nAHEI", yy, "_noal")))
     compare_scores(scored, historical, yy)
     results[[yy]] <- scored
@@ -308,4 +310,3 @@ compare_scores <- function(x, historical, yy) {
 }
 
 if (sys.nframe() == 0L) main()
-

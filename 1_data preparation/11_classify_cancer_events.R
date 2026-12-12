@@ -1,20 +1,8 @@
-# =============================================================================
 # Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
-# Script: 9_classify_cancer_events.R
 # Author: Nemo Zhou
-# Purpose: Link the prostate casefile and reconcile prostate diagnosis months
-# before classifying each participant's earliest dated cancers.
-# =============================================================================
-# 1. Settings ---------------------------------------------------------
-project_dir <- Sys.getenv(
-  "HPFS_PROJECT_ROOT",
-  path.expand("~/Frailty")
-)
-data_dir <- file.path(project_dir, "Data")
-results_dir <- file.path(project_dir, "Results", "cancer", "data")
-visuals_dir <- file.path(project_dir, "Results", "cancer", "visuals")
+# Reconcile prostate dates against the casefile before choosing the first cancer event.
+# Retain the original ICD, date, subtype, tie and casefile linkage rules.
 
-# 2. Packages -------------------------------------------------------------------
 library(dplyr)
 library(tidyr)
 library(purrr)
@@ -22,16 +10,15 @@ library(stringr)
 library(readr)
 library(lubridate)
 
-# 3. Main workflow -------------------------------------------------------------
-# Read the complete task here. The supporting functions are defined below.
 main <- function() {
-  data_dir <- hpfs_paths()$data
+  project <- path.expand(Sys.getenv("HPFS_PROJECT_ROOT", "~/Frailty"))
+  intermediate <- file.path(project, "Data", "intermediate")
   input_path <- Sys.getenv(
     "CANCER_SUBTYPE_INPUT_PATH",
-    file.path(data_dir, "FI_longitudinal_1986_2020_IMPUTED_Cancer.rds")
+    file.path(intermediate, "10_fi_without_cancer.rds")
   )
-  output_path <- Sys.getenv("CANCER_SUBTYPE_OUTPUT_PATH", input_path)
-  # 3.1. Load data
+  output_path <- Sys.getenv("CANCER_SUBTYPE_OUTPUT_PATH", file.path(intermediate, "11_fi_classified.rds"))
+  # 1. Load data
   input_hash <- tools::md5sum(input_path)
   input <- readRDS(input_path)
   casefile_path <- Sys.getenv("HPFS_PROSTATE_CASEFILE")
@@ -43,15 +30,17 @@ main <- function() {
   casefile <- readRDS(casefile_path)
   message("Prostate casefile: ", casefile_path)
 
-  # 3.2. Check inputs
-  # Check the preparation stage before overwriting a file used by later steps.
-  require_preparation_input(input, "nocancer")
+  # 2. Check inputs
+  if (!is.data.frame(input) || !all(c("id", "cycle", "fi_score_nocancer") %in% names(input)) ||
+      !any(startsWith(names(input), "fi_"))) {
+    stop("Expected the previous preparation step's long FI panel.")
+  }
   stopifnot(!anyNA(input$id), anyDuplicated(input[c("id", "cycle")]) == 0L)
 
-  # 3.3. Reconcile prostate events and classify the first cancer.
+  # 3. Reconcile prostate events and classify the first cancer.
   result <- classify_cancer_events(input, prepare_prostate_casefile(casefile))
 
-  # 3.4. Replace the output only after validation and a successful write.
+  # 4. Replace the output only after validation and a successful write.
   dir.create(dirname(output_path), recursive = TRUE, showWarnings = FALSE)
   temporary_output <- tempfile("classified_cancer_", tmpdir = dirname(output_path))
   on.exit(unlink(temporary_output), add = TRUE)
@@ -64,57 +53,6 @@ main <- function() {
   }
   message("Saved ", output_path)
   invisible(result)
-}
-
-# 4. Supporting functions ------------------------------------------------------
-require_preparation_input <- function(data, stage) {
-  if (!is.data.frame(data) ||
-    !"id" %in% names(data)) stop("Expected a data frame containing id for ", stage, call. = FALSE)
-  wide_items <- grep("[0-9]{2}$", names(data), value = TRUE)
-  if (stage == "raw_wide" &&
-    ("cycle" %in% names(data) ||
-      !length(wide_items) ||
-      any(grepl("^fi_", wide_items))))
-    stop("Expected unrenamed wide FI items. Run 01_construct_fi_items.R first.", call. = FALSE)
-  if (stage == "renamed_wide" &&
-    ("cycle" %in% names(data) ||
-      !any(grepl("^fi_.*[0-9]{2}$", names(data)))))
-    stop("Expected renamed wide FI items. Run 02_rename_fi_items.R first.", call. = FALSE)
-  if (!stage %in% c("raw_wide", "renamed_wide") &&
-    (!"cycle" %in% names(data) ||
-      !any(grepl("^fi_", names(data)))))
-    stop("Expected a long person-cycle FI panel for ", stage, call. = FALSE)
-  required <- switch(
-    stage,
-    scored = "fi_score",
-    cancer_records = "cancer_dateca",
-    nocancer = "fi_score_nocancer",
-    classified = c("fi_score_nocancer", "cancer_index_dateca"),
-    baseline = c(
-      "fi_score_nocancer",
-      "cancer_index_dateca",
-      "base_calor",
-      "base_sat",
-      "base_diet_chol",
-      "base_nblnk",
-      "base_alco",
-      "base_living"
-    ),
-    character()
-  )
-  missing <- setdiff(required, names(data))
-  if (length(missing)) stop(
-    "Wrong preparation stage: missing ",
-    paste(missing, collapse = ", "),
-    call. = FALSE
-  )
-  invisible(data)
-}
-
-hpfs_paths <- function(root = project_dir) {
-  list(project = root, data = file.path(root, "Data"),
-    results = file.path(root, "Results", "cancer", "data"),
-    visuals = file.path(root, "Results", "cancer", "visuals"))
 }
 
 classify_cancer_events <- function(fi, prostate_casefile) {
