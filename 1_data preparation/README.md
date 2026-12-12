@@ -21,12 +21,6 @@ The runner starts a separate Rscript process for each step, prints elapsed secon
 
 Rerun from the earliest affected step when an input changes. A partial run uses the earlier files already on disk. There is no automatic dependency resolution. Use a full run the first time. The runner never starts the diagnostic preview, matching or modeling.
 
-## Requirements
-
-Set `HPFS_PROJECT_ROOT` before running to change the default project directory `~/Frailty`. The runner expects its scripts under `Code/1_data preparation` there. `HPFS_RAW_ROOT` defaults to `/n/lab_storage/hpnh` for direct file reads. The hpfs package uses its own file mapping. Use the cluster R environment with hpfs 0.2.3 or newer, dplyr 1.1.1 or newer, tidyr, readr, stringr, purrr, labelled, haven and lubridate.
-
-Access is required to the HPFS questionnaires, SAS dictionaries, nutrient files and layouts, AHEI programs and historical scores, all-cancer endpoint and prostate casefile. No data are distributed with the scripts. For step 11, `HPFS_PROSTATE_CASEFILE` overrides the casefile location. Leave `CANCER_SUBTYPE_INPUT_PATH` and `CANCER_SUBTYPE_OUTPUT_PATH` unset for a standard run. Those overrides are for separate classification runs only. Step 12 always reads the standard step 11 output.
-
 ## Files in execution order
 
 Intermediate filenames below are relative to `Data/intermediate/`. Reruns replace the named outputs. The original project-root files and backup directory are never used. No intermediate CSV exports are required.
@@ -47,13 +41,3 @@ Intermediate filenames below are relative to `Data/intermediate/`. Reruns replac
 | [11_classify_cancer_events.R](11_classify_cancer_events.R) | Reconcile ICD-185 reports in 10 with pcacasefile2020_260929.rds before first-event classification. Preserve original dates and same-month ties. | 11_fi_classified.rds | 9 |
 | [12_add_baseline_covariates.R](12_add_baseline_covariates.R) | Add 1986 nutrients and living arrangement to 11. Replace the canonical file only after writing the new panel. | Data/FI_longitudinal_1986_2020_IMPUTED_Cancer.rds | 10 |
 | [13_generate_sample_flow.R](13_generate_sample_flow.R) | Summarize 04–07, 09 and the final panel for the manuscript. | Sample-flow CSV and RDS below | New |
-
-Former step 11 is now [an optional prostate preview](../test/preview_prostate_casefile.R). It reads the final panel and refreshes the separate prostate preview RDS.
-
-## Interpretation
-
-- The full questionnaire union retains the two additional IDs outside the baseline loader. Step 06 assigns baseline participation to every ID. The expected cohort for the reviewed sources is 51,531 people. Keep the complete cycle grid until imputation finishes.
-- The 1986 fracture item combines hip and forearm. Weight loss starts in 1988. In 2018 and 2020 explicit diverticulitis responses take priority. Code 3 or a specific skip on a blank is missing. Other blanks score zero. The general disease skip does not override this question.
-- Living alone is coded 1 in 1986 and 2 in 1988. Current smoking values can differ from archived extractions.
-- Step 03 independently reads the dietary fields needed to rank sodium in the full nutrient cohort. It uses the later red-meat formula in 1986, ten trans-fat points in 2018 and Feb092023 reference scores for 2014 and 2018. Review the printed residuals after the 1986 correction. Step 08 adds only ahei_noal at observed cycles, base_ahei_noal fixed at 1986 and cumavg_ahei_noal through each visit. Each available FFQ contributes once. Missing baseline stays missing.
-- Step 13 writes `preparation_sample_flow.csv` and `preparation_sample_flow.rds` in `Results/cancer/data/sample_flow/`. Only the participation row measures exclusions. Visit losses include missed cycles for people who remain in the panel. FI availability groups count people with at least one observed score versus none, and visits include all retained visits of those people. Cancer linkage and timing are descriptive. Do not add overlapping rows or interpret them as incident cases or matched assignments.
