@@ -1,3 +1,6 @@
+# Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
+# Author: Nemo Zhou
+# Merge participant covariates and harmonize questionnaire responses by cycle.
 library(dplyr)
 library(tidyr)
 library(hpfs)
@@ -112,9 +115,11 @@ for (cyc in cycles) {
         ),
         
         living_arr = case_when(
-          # Pre-2004: 1986/1988 Mapping
-          !is.na(raw_liv) & cycle %in% c("86", "88") & raw_liv == 1 ~ "With spouse/partner",
-          !is.na(raw_liv) & cycle %in% c("86", "88") & raw_liv == 2 ~ "Alone",
+          # Codes 1 and 2 have opposite meanings in livng86 and livng88.
+          cycle == "86" & raw_liv == 1 ~ "Alone",
+          cycle == "86" & raw_liv == 2 ~ "With spouse/partner",
+          cycle == "88" & raw_liv == 1 ~ "With spouse/partner",
+          cycle == "88" & raw_liv == 2 ~ "Alone",
           !is.na(raw_liv) & cycle %in% c("86", "88") & raw_liv == 3 ~ "With other family",
           !is.na(raw_liv) & cycle %in% c("86", "88") & raw_liv == 4 ~ "Other",
           
