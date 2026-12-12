@@ -40,4 +40,4 @@ Intermediate filenames below are relative to `Data/intermediate/`. Reruns replac
 | [10_compute_fi_without_cancer.R](10_compute_fi_without_cancer.R) | Recompute the FI from 09 without the cancer deficit. Drop the reporting flag. | 10_fi_without_cancer.rds | 8 |
 | [11_classify_cancer_events.R](11_classify_cancer_events.R) | Reconcile ICD-185 reports in 10 with pcacasefile2020_260929.rds before first-event classification. Preserve original dates and same-month ties. | 11_fi_classified.rds | 9 |
 | [12_add_baseline_covariates.R](12_add_baseline_covariates.R) | Add 1986 nutrients and living arrangement to 11. Replace the canonical file only after writing the new panel. | Data/FI_longitudinal_1986_2020_IMPUTED_Cancer.rds | 10 |
-| [13_generate_sample_flow.R](13_generate_sample_flow.R) | Summarize 04–07, 09 and the final panel for the manuscript. | Sample-flow CSV and RDS below | New |
+| [13_generate_sample_flow.R](13_generate_sample_flow.R) | Summarize 04–07, 09 and the final panel for the manuscript. | Sample-flow CSV and RDS | New |
