@@ -1,7 +1,17 @@
-#install.packages("labelled")
-#nstall.packages("/n/hpnh/HPFS/R/hpfs_0.2.0.tar.gz", repos = NULL)
+# Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
+# Author: Nemo Zhou
+# Load cohort data through the HPFS package and summarize age at enrollment and in 2010.
+# Install once in a fresh R session if needed, then restart R.
+# install.packages("/n/lab_storage/hpnh/HPFS/R/hpfs_0.2.3.tar.gz", repos = NULL, type = "source")
+
+# Older loaders look under the retired storage location even when the archive moves.
+if (!requireNamespace("hpfs", quietly = TRUE) ||
+    getNamespaceVersion("hpfs") < numeric_version("0.2.3")) {
+  stop("Install hpfs 0.2.3 using the command above and restart R before loading data.")
+}
 
 library(dplyr)
+library(ggplot2)
 library(hpfs)
 
 # --- Main Cohort Data ---

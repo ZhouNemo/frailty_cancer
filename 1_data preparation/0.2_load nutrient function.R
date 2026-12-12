@@ -1,3 +1,7 @@
+# Project: Frailty Trajectories Before and After Incident Cancer in the Health Professionals Follow-up Study
+# Author: Nemo Zhou
+# Read nine four-year nutrient files using the fixed-width layouts for each cycle.
+
 #' Load HPFS Nutrient Data (Updated)
 #'
 #' This function loads in data from nutrients files.
@@ -52,16 +56,19 @@
 #'     )
 #'   )
 get_hpfs_nutrients <- function() {
+  raw_root <- Sys.getenv("HPFS_RAW_ROOT", "/n/lab_storage/hpnh")
+  nutrient_dir <- file.path(raw_root, "HPFS", "Qdata", "hp_dat_dtf")
+
   # Call in nutrition files where nutrient data is derived.
   # For reference, these are nutrition files, rather than the main questionnaire
   # files. These are available every 4 years and end in ".nts".
   # Use readr::read_fwf to read in, using columns defined in the corresponding
-  # input file (/n/hpnh/ReadMacros/HPFS/input/). To find the file version called
-  # by the SAS macro, go to /n/hpnh/ReadMacros/HPFS/hpstools/sasautos and
+  # input file (/n/lab_storage/hpnh/ReadMacros/HPFS/input/). To find the file version called
+  # by the SAS macro, go to /n/lab_storage/hpnh/ReadMacros/HPFS/hpstools/sasautos and
   # find the file name at the top of the program.
   
   h86_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h86_.040925.nts",
+    file = file.path(nutrient_dir, "h86_.040925.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor86 = c(7, 10),
@@ -74,7 +81,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h90_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h90_.040925.nts",
+    file = file.path(nutrient_dir, "h90_.040925.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor90 = c(7, 10),
@@ -87,7 +94,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h94_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h94_.040825.nts",
+    file = file.path(nutrient_dir, "h94_.040825.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor94 = c(7, 10),
@@ -100,7 +107,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h98_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h98_.032426.nts",
+    file = file.path(nutrient_dir, "h98_.032426.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor98 = c(7, 10),
@@ -113,7 +120,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h02_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h02_.031926.nts",
+    file = file.path(nutrient_dir, "h02_.031926.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor02 = c(7, 10),
@@ -126,7 +133,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h06_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h06_.031826.nts",
+    file = file.path(nutrient_dir, "h06_.031826.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor06 = c(7, 10),
@@ -139,7 +146,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h10_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h10_.032426.nts",
+    file = file.path(nutrient_dir, "h10_.032426.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor10 = c(7, 10),
@@ -152,7 +159,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h14_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h14_.031926.nts",
+    file = file.path(nutrient_dir, "h14_.031926.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor14 = c(7, 10),
@@ -165,7 +172,7 @@ get_hpfs_nutrients <- function() {
   )
   
   h18_nts <- readr::read_fwf(
-    file = "/n/hpnh/HPFS/Qdata/hp_dat_dtf/h18_.031926.nts",
+    file = file.path(nutrient_dir, "h18_.031926.nts"),
     col_positions = readr::fwf_cols(
       id = c(1, 6),
       calor18 = c(7, 10),
@@ -189,7 +196,7 @@ get_hpfs_nutrients <- function() {
       names_to = c(".value", "cycle"),
       names_pattern = "(...*)([[:digit:]]{2})$"
     ) |>
-    dplyr::mutate(cycle = convert_cycle_to_factor(.data$cycle)) |>
+    dplyr::mutate(cycle = hpfs::convert_cycle_to_factor(.data$cycle)) |>
     labelled::set_variable_labels(
       id = "Participant ID",
       cycle = "Questionnaire cycle",
