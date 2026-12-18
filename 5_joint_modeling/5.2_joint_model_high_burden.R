@@ -1,18 +1,18 @@
 # =============================================================================
 # Project: Frailty Trajectories Before and After Incident Cancer in the
 #          Health Professionals Follow-up Study
-# Script: 3.1_joint_model_overall.R
+# Script: 5.2_joint_model_high_burden.R
 # Author: Nemo Zhou
-# Purpose: Overall cancer joint longitudinal-survival analysis, using the 8.2 workflow.
+# Purpose: High-burden cancer joint longitudinal-survival analysis, based on 8.1.
 # Use raw Gaussian FI, Group-by-time natural splines with four basis columns,
 # internal knots at -4, 0 and 4 years from index, and the nine M2 covariates.
 # Mortality is linked to current underlying FI plus its instantaneous slope.
-# Retain every overall cancer matched assignment before assignment-specific FI/M2
+# Retain every high-burden matched assignment before assignment-specific FI/M2
 # exclusions. id identifies a participant; trajectory_id identifies a matched
 # assignment. Shared person effects include a correlated intercept and attained-
 # age slope. There is no uncorrelated random-effects fallback.
 #
-# Other active 8.2 settings are preserved: frequentist joint ML using locally
+# Other active 8.1 settings are preserved: frequentist joint ML using locally
 # adapted JM 1.5.2 spline-PH code, separate cancer/control baseline-hazard shapes,
 # participant-clustered full-joint CR0 covariance, and the same integration and
 # optimization controls. This is a working-model analysis; uncertainty does not
@@ -25,16 +25,16 @@
 # approved convention. Source months and FI times are unchanged. Other date and
 # provenance failures stop the workflow; no check is bypassed to obtain a fit.
 #
-# Inputs: Data/riskset_matched_overall_long.rds, its complete assignment ledger,
+# Inputs: Data/riskset_matched_analysis_long.rds, its complete assignment ledger,
 # the canonical cancer FI panel, and matching Gate G4/provenance/age scaling.
-# Validate the complete overall input files before preparing All Cancer Cohort.
-# Construct four-column spline/scaling metadata locally; no standalone GLME fit is needed.
-# The separate 4.5 LME comparator retains its saved spline, sample and profile.
-# No fitted LME output is required for preparation; historical results are preserved.
+# Validate the complete burden input files before selecting High Burden Cohort.
+# Construct four-column spline/scaling metadata locally; no 4.1/4.5 fit is needed.
+# Future 4.1 LME fits share the internal knots. Comparisons retain each saved
+# boundary range, sample and profile. No other script or saved result is overwritten.
 #
 # Interface: HPFS_PROJECT_ROOT.
 # Source-safe: sourcing defines functions; Rscript or main() runs the workflow.
-# Outputs: Results/cancer/data/8.1_joint_model_overall/full/latest/.
+# Outputs: Results/cancer/data/8.2_joint_model_high_burden/full/latest/.
 # Retain the model, main summaries and the metadata needed to interpret them.
 # A successful run replaces the previous output for the same cohort.
 # =============================================================================
@@ -47,7 +47,7 @@ data_dir <- file.path(project_dir, "Data")
 results_dir <- file.path(project_dir, "Results", "cancer", "data")
 visuals_dir <- file.path(project_dir, "Results", "cancer", "visuals")
 
-jm_cohort <- "All Cancer Cohort"
+jm_cohort <- "High Burden Cohort"
 jm_spline_df <- 4L
 jm_spline_knots <- c(-4, 0, 4)
 jm_alignment_model <- "M2_full_spline"
@@ -82,7 +82,7 @@ jm_run <- function(project_dir) {
       "Results",
       "cancer",
       "data",
-      "8.1_joint_model_overall"
+      "8.2_joint_model_high_burden"
     )
   )
   on.exit(unlink(run_dir, recursive = TRUE), add = TRUE)
@@ -170,7 +170,7 @@ jm_run <- function(project_dir) {
   status$uncertainty_method <- "person_clustered_sandwich_CR0"
   components <- jm_fit_components(p, formula)
   design <- jm_design(p, formula, support)
-  # Future 4.5 REML LME fits share the internal knots; saved fits retain their metadata.
+  # Future 4.1 REML LME fits share the internal knots; saved fits retain their metadata.
   # The ML component initializes this df-4 joint fit; it is not a comparator.
   nm <- "value_slope"
   subdir <- file.path(run_dir, nm)
@@ -238,9 +238,9 @@ hpfs_project_root <- function(root = Sys.getenv(
 hpfs_source_manifest <- function(workflow, root = project_dir) {
   directories <- switch(workflow,
     matching = c("Code/2_matching"),
-    glme = c("Code/2_matching", "Code/4_glme"),
-    joint_modeling = c("Code/2_matching", "Code/3_joint_modeling"),
-    data_preparation = c("Code/1_data_preparation"),
+    glme = c("Code/2_matching", "Code/4_GLME"),
+    joint_modeling = c("Code/2_matching", "Code/5_joint_modeling"),
+    data_preparation = c("Code/1_data preparation"),
     stop("Unknown workflow: ", workflow, call. = FALSE))
   paths <- sort(unique(c(unlist(lapply(directories, function(directory)
     sub(
@@ -279,19 +279,19 @@ assert_matching_metadata <- function(metadata, matched_path) {
     identical(metadata$cohort_entry_rule, "first_participated_analytic_cycle_return") &&
     identical(metadata$control_entry_on_or_before_index, TRUE)
   if (!valid) stop("Matched cohort uses legacy or incompatible eligibility; require no_fi_requirement_v1. ",
-    "Nemo must run: Rscript ", "Code/2_matching/2_5_create_riskset_overall.R", call. = FALSE)
+    "Nemo must run: Rscript ", "Code/2_matching/2_1_create_riskset_high_low_burden.R", call. = FALSE)
   invisible(TRUE)
 }
 
 validate_assignment_provenance <- function(metadata, matched_path) {
   path <- matching_assignment_path(matched_path)
   if (!file.exists(path)) stop("Assignment ledger missing. Nemo must run: Rscript ",
-    "Code/2_matching/2_5_create_riskset_overall.R", call. = FALSE)
+    "Code/2_matching/2_1_create_riskset_high_low_burden.R", call. = FALSE)
   expected <- unname(as.character(metadata$assignment_md5))
   observed <- unname(tools::md5sum(path))
   if (length(expected) != 1L || is.na(expected) || !identical(expected, observed))
     stop("Assignment ledger hash does not match matching provenance. Nemo must run: Rscript ",
-      "Code/2_matching/2_5_create_riskset_overall.R", call. = FALSE)
+      "Code/2_matching/2_1_create_riskset_high_low_burden.R", call. = FALSE)
   list(assignment_path = path, assignment_md5 = observed)
 }
 
@@ -408,10 +408,10 @@ jm_consistent <- function(data, keys, columns, label) {
 jm_validate_inputs <- function(project_dir) {
   data_dir <- file.path(project_dir, "Data")
   result_dir <- file.path(project_dir, "Results", "cancer", "data")
-  stem <- "riskset_matched_overall_long"
+  stem <- "riskset_matched_analysis_long"
   paths <- c(
     matched = file.path(data_dir, paste0(stem, ".rds")),
-    assignments = file.path(data_dir, "riskset_matched_overall_assignments.rds"),
+    assignments = file.path(data_dir, "riskset_matched_analysis_assignments.rds"),
     panel = file.path(data_dir, "FI_longitudinal_1986_2020_IMPUTED_Cancer.rds"),
     gate = file.path(result_dir, "matching_diagnostics", paste0(stem, "_gate_g4.csv")),
     matching = file.path(result_dir, "matching_diagnostics", paste0(stem, "_run_metadata.rds")),
@@ -428,13 +428,13 @@ jm_validate_inputs <- function(project_dir) {
   validate_assignment_provenance(matching, paths[["matched"]])
   hpfs_validate_source_manifest(matching$source_manifest, project_dir)
   jm_assert(identical(unname(hashes[["matched"]]), unname(matching$output_md5)),
-    "Matched input hash differs from Gate G4 provenance; Nemo must rebuild 2_5.")
+    "Matched input hash differs from Gate G4 provenance; Nemo must rebuild 2_1.")
   jm_assert(identical(unname(hashes[["panel"]]), unname(matching$input_md5)),
-    "Canonical panel differs from matching source hash; Nemo must reconcile/rebuild 2_5.",
+    "Canonical panel differs from matching source hash; Nemo must reconcile/rebuild 2_1.",
     data.frame(source = paths[["panel"]], expected_md5 = matching$input_md5,
       observed_md5 = hashes[["panel"]]), "source_hash_mismatch")
 
-  # Validate original files before selecting the overall cancer case sets and controls.
+  # Validate original files before selecting the high-burden case sets and controls.
   matched <- readRDS(paths[["matched"]])
   assignments <- readRDS(paths[["assignments"]])
   panel <- readRDS(paths[["panel"]])
@@ -459,34 +459,34 @@ jm_validate_inputs <- function(project_dir) {
     jm_assert(length(error) > 0 && all(is.finite(error)) && max(error) < 1e-8,
       "Upstream index-age scaling is inconsistent.")
   }
-  selected <- jm_select_cohort(matched, assignments)
+  selected <- jm_select_high_burden(matched, assignments)
   metadata <- jm_build_metadata(selected$matched, hashes)
   list(matched = selected$matched, assignments = selected$assignments, panel = panel,
     metadata = metadata, provenance = list(paths = paths, hashes = hashes,
       missing_covariate_policy = .model_covariate_policy, matching = matching,
       age_scaling = age_scaling,
-      spline_validation = "8.1 fixed internal knots; overall cancer primary reference boundaries and M2 complete-case scaling"))
+      spline_validation = "8.2 fixed internal knots; high-burden primary reference boundaries and M2 complete-case scaling"))
 }
 
-jm_select_cohort <- function(matched, assignments) {
+jm_select_high_burden <- function(matched, assignments) {
   jm_need(matched, "Cohort", "Matched data")
   jm_need(assignments, "Cohort", "Assignment ledger")
-  cohorts <- jm_cohort
+  cohorts <- c("Low/Moderate Burden Cohort", jm_cohort)
   jm_assert(!anyNA(matched$Cohort) && !anyNA(assignments$Cohort) &&
     all(as.character(matched$Cohort) %in% cohorts) &&
-    all(as.character(assignments$Cohort) %in% cohorts), "Unexpected matched cohort labels.")
+    all(as.character(assignments$Cohort) %in% cohorts), "Unexpected burden cohort labels.")
   matched <- droplevels(as.data.frame(matched[as.character(matched$Cohort) == jm_cohort, ]))
   assignments <- droplevels(as.data.frame(assignments[as.character(assignments$Cohort) == jm_cohort, ]))
-  jm_assert(nrow(matched) > 0 && nrow(assignments) > 0, "All Cancer Cohort is missing.")
+  jm_assert(nrow(matched) > 0 && nrow(assignments) > 0, "High Burden Cohort is missing.")
   list(matched = matched, assignments = assignments)
 }
 
 jm_build_metadata <- function(matched, hashes) {
   # Use the same primary-covariate reference-frame rule and internal knots as 8.1.
-  # Estimate the overall cancer boundary range and scaling here; do not pool cohorts.
+  # Estimate the high-burden boundary range and scaling here; do not pool cohorts.
   matched <- normalize_model_covariates(as.data.frame(matched))
   jm_need(matched, c("Cohort", "id", "Age_Centered", "fi_score_nocancer", "post_own_cancer",
-    jm_covars), "Overall cancer spline reference data")
+    jm_covars), "High-burden spline reference data")
   jm_assert(all(as.character(matched$Cohort) == jm_cohort), "Invalid spline reference cohort.")
   jm_assert(is.logical(matched$post_own_cancer) && !anyNA(matched$post_own_cancer),
     "post_own_cancer must be a complete logical flag.")
@@ -499,19 +499,19 @@ jm_build_metadata <- function(matched, hashes) {
     "Primary reference boundaries must contain the internal knots -4, 0 and 4.")
   complete <- primary[stats::complete.cases(primary[jm_covars]), ]
   jm_assert(nrow(complete) > 1 && all(vapply(complete[jm_diet_covars], is.numeric, logical(1))),
-    "Invalid overall cancer M2 complete-case scaling frame.")
+    "Invalid high-burden M2 complete-case scaling frame.")
   basis <- splines::ns(jm_numeric(complete$Age_Centered), knots = jm_spline_knots,
     Boundary.knots = boundary, intercept = FALSE)
   colnames(basis) <- paste0("S", seq_len(jm_spline_df))
   values <- cbind(as.data.frame(unclass(basis)), complete[jm_diet_covars])
   jm_assert(all(is.finite(as.matrix(values))), "Nonfinite M2 spline/dietary scaling values.")
   metadata <- list(
-    schema_version = 1L, specification_id = "8.1_overall_fixed_knots_v1",
+    schema_version = 1L, specification_id = "8.2_high_burden_fixed_knots_v1",
     generated_at = format(Sys.time(), tz = "UTC", usetz = TRUE),
     cohort = jm_cohort, outcome = "fi_score_nocancer",
     missing_covariate_policy = .model_covariate_policy,
     input_md5 = unname(hashes[["matched"]]), assignment_md5 = unname(hashes[["assignments"]]),
-    spline_reference_model_id = "8.1_overall_primary_covariate_reference",
+    spline_reference_model_id = "8.2_high_burden_primary_covariate_reference",
     spline_df = jm_spline_df, knots = jm_spline_knots, boundary_knots = boundary,
     spline_intercept = FALSE, primary_covariates = jm_primary_covars,
     random_clock = "attained_age", random_time_center = 60, random_time_scale = 4,
@@ -528,7 +528,7 @@ jm_build_metadata <- function(matched, hashes) {
 
 jm_validate_covariate_policy <- function(metadata) {
   jm_assert(identical(metadata$missing_covariate_policy, .model_covariate_policy),
-    "8.1 metadata uses an incompatible missing-covariate policy; prepare a new run.")
+    "8.2 metadata uses an incompatible missing-covariate policy; prepare a new run.")
   invisible(TRUE)
 }
 
@@ -536,7 +536,7 @@ jm_validate_metadata <- function(m) {
   jm_validate_covariate_policy(m)
   spec <- m$model_specification[[jm_alignment_model]]
   jm_assert(identical(m$schema_version, 1L) &&
-    identical(m$specification_id, "8.1_overall_fixed_knots_v1") &&
+    identical(m$specification_id, "8.2_high_burden_fixed_knots_v1") &&
     identical(m$cohort, jm_cohort) && identical(m$outcome, "fi_score_nocancer") &&
     identical(m$spline_df, jm_spline_df) && identical(m$knots, jm_spline_knots) &&
     identical(m$spline_intercept, FALSE) &&
@@ -545,10 +545,10 @@ jm_validate_metadata <- function(m) {
     identical(spec$spline_df, jm_spline_df) && identical(spec$random, "(1 + .random_time | id)") &&
     identical(spec$matching_set_random, FALSE) && identical(m$random_clock, "attained_age") &&
     m$random_time_center == 60 && m$random_time_scale == 4,
-    "Metadata does not describe the 8.1 overall cancer df-4/attained-age specification.")
+    "Metadata does not describe the 8.2 high-burden df-4/attained-age specification.")
   jm_assert(length(m$boundary_knots) == 2L && all(is.finite(m$boundary_knots)) &&
     all(diff(c(m$boundary_knots[1], m$knots, m$boundary_knots[2])) > 0),
-    "Invalid overall cancer spline boundaries.")
+    "Invalid high-burden spline boundaries.")
   scaling <- m$model_scaling[[jm_alignment_model]]
   jm_need(scaling, c("column", "center", "scale"), "M2 scaling")
   jm_assert(identical(scaling$column, c(paste0("S", seq_len(jm_spline_df)), jm_diet_covars)) &&
@@ -567,7 +567,7 @@ jm_assignment_ledger <- function(d, assignments) {
   )
   jm_assert(
     all(d$Cohort == jm_cohort),
-    "Unexpected cohort in overall cancer matched input."
+    "Unexpected cohort in high-burden matched input."
   )
   jm_assert(all(d$role %in% c("Case", "Control")) &&
     all(d$Group == ifelse(d$role == "Case", "Cancer Case", "Control")), "Group/role mismatch.")
@@ -1155,7 +1155,7 @@ jm_fit_components <- function(p, formula) {
   jm_assert(checks$usable,
     paste("Correlated intercept/slope LME failed; no fallback was attempted.", error))
   # Component coefficients use canonical M2-scaled spline/dietary columns.
-  # The ML LME and Cox fits initialize 8.1; the 4.5 comparator retains its saved specification.
+  # The ML LME and Cox fits initialize 8.2; unchanged 4.1 uses a different spline.
   # Model death after index with the same baseline M2 covariates used for FI.
   # Group selects a baseline hazard rather than a constant mortality coefficient.
   # The unqualified strata special is resolved inside the survival namespace.
@@ -1190,7 +1190,7 @@ jm_fit_components <- function(p, formula) {
     random_structure = "correlated_intercept_slope",
     warnings = list(longitudinal = warnings, survival = warning_cox),
     fixed_formula = formula,
-    covariance = "ML initialization only; 4.5 REML/person-clustered LME retains its saved spline specification"
+    covariance = "ML initialization only; 4.1 REML/person-clustered LME retains its saved spline specification"
   )
   components
 }
@@ -1287,8 +1287,8 @@ jm_design <- function(p, formula, support) {
 
 jm_configuration <- function(metadata, provenance, project_dir) {
   list(
-    schema_version = 9L,
-    analysis_id = "8.1_joint_model_overall",
+    schema_version = 7L,
+    analysis_id = "8.2_joint_model_high_burden",
     cohort = jm_cohort,
     spline_df = jm_spline_df,
     association_structure = "value_slope",
@@ -1300,7 +1300,7 @@ jm_configuration <- function(metadata, provenance, project_dir) {
     estimation_framework = "frequentist_joint_ML",
     uncertainty_method = "person_clustered_sandwich_CR0",
     cluster_key = "id",
-    original_comparator = "4.5 REML LME with its recorded covariance and spline specification",
+    original_comparator = "4.1 REML LME with its recorded covariance and spline specification",
     alignment_model_id = jm_alignment_model,
     profile = "full",
     seed = 20260703L,
@@ -1658,10 +1658,10 @@ jm_fit_frequentist <- function(components, p, formula, config, structure) {
   jm_require_frequentist_backend()
   jm_assert(identical(config$estimation_framework, "frequentist_joint_ML") &&
     identical(config$uncertainty_method, "person_clustered_sandwich_CR0"), "Unapproved joint estimation configuration.")
-  jm_assert(identical(config$schema_version, 9L) &&
+  jm_assert(identical(config$schema_version, 7L) &&
     identical(config$convergence_policy, "JM_documented_criteria_v1") &&
     identical(config$baseline_hazard, jm_baseline_hazard_specification()),
-    "New fits require the group-stratified baseline-hazard configuration and documented JM convergence policy (schema 9).")
+    "New fits require the group-stratified baseline-hazard configuration and documented JM convergence policy (schema 7).")
   run_controls <- jm_frequentist_control()
   iteration_controls <- c("iter.EM", "iter.qN")
   jm_assert(identical(config$profile, "full") &&
@@ -1671,11 +1671,11 @@ jm_fit_frequentist <- function(components, p, formula, config, structure) {
   jm_assert(identical(config$optimization[default_controls],
     run_controls[default_controls]),
     "New fits require JM's documented convergence and Hessian defaults.")
-  jm_assert(identical(config$analysis_id, "8.1_joint_model_overall") &&
+  jm_assert(identical(config$analysis_id, "8.2_joint_model_high_burden") &&
     identical(config$association_structure, "value_slope") &&
     identical(config$random_structure, "correlated_intercept_slope") &&
     identical(components$random_structure, "correlated_intercept_slope"),
-    "8.1 requires the current-FI-plus-slope link and correlated person effects.")
+    "8.2 requires the current-FI-plus-slope link and correlated person effects.")
   control <- config$optimization
   data <- jm_frequentist_matrices(p, formula, structure, control)
   fitY <- components$longitudinal

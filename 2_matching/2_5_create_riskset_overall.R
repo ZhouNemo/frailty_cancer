@@ -334,9 +334,9 @@ hpfs_project_root <- function(root = Sys.getenv(
 hpfs_source_manifest <- function(workflow, root = project_dir) {
   directories <- switch(workflow,
     matching = c("Code/2_matching"),
-    glme = c("Code/2_matching", "Code/4_glme"),
-    joint_modeling = c("Code/2_matching", "Code/3_joint_modeling"),
-    data_preparation = c("Code/1_data_preparation"),
+    glme = c("Code/2_matching", "Code/4_GLME"),
+    joint_modeling = c("Code/2_matching", "Code/5_joint_modeling"),
+    data_preparation = c("Code/1_data preparation"),
     stop("Unknown workflow: ", workflow, call. = FALSE))
   paths <- sort(unique(c(unlist(lapply(directories, function(directory)
     sub(
@@ -676,12 +676,27 @@ prepare_riskset_inputs <- function(input_path,
   if (!"cancer_index_dateca" %in% names(fi_long)) {
     stop(
       "Missing cancer_index_dateca in input dataset. Run ",
-      "Code/1_data_preparation/10_classify_cancer_events.R first.",
+      "Code/1_data preparation/11_classify_cancer_events.R first.",
       call. = FALSE
     )
   }
 
+  # A linked cancer without a reconciled date cannot establish cancer-free time.
+  # Step 09 retains the linkage flag even when the endpoint date is missing.
+  linkage_path <- file.path(dirname(input_path), "intermediate", "09_fi_cancer_records.rds")
+  linkage <- readRDS(linkage_path) %>%
+    distinct(id, endpoint_linked)
+  if (anyNA(linkage$endpoint_linked) || anyDuplicated(linkage$id) ||
+      !setequal(linkage$id, fi_long$id)) {
+    stop("Check that step 09 and the final panel come from the same preparation run.")
+  }
+  linked_ids <- linkage$id[linkage$endpoint_linked]
+  undated_ids <- setdiff(linked_ids, fi_long$id[!is.na(fi_long$cancer_index_dateca)])
+  message("Linked participants without a first cancer date excluded before matching: ",
+          length(undated_ids))
+
   fi_time <- fi_long %>%
+    filter(!id %in% undated_ids) %>%
     mutate(
       id                = as.character(id),
       cycle             = as.character(cycle),
@@ -704,7 +719,7 @@ prepare_riskset_inputs <- function(input_path,
     stop(
       "Missing cancer classification columns in input dataset: ",
       paste(missing_class_vars, collapse = ", "),
-      ". Run Code/1_data_preparation/10_classify_cancer_events.R first."
+      ". Run Code/1_data preparation/11_classify_cancer_events.R first."
     )
   }
 

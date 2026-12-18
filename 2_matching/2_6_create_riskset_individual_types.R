@@ -16,7 +16,7 @@
 # Outputs: Data/riskset_matched_site_<slug>_{long,assignments}.rds;
 #          Results/cancer/data/matching_diagnostics/riskset_matched_site_*
 #          and 2.6_individual_type_run_status.csv.
-# Run after Code/1_data_preparation/10_classify_cancer_events.R; Nemo runs this long matching script.
+# Run after Code/1_data preparation/11_classify_cancer_events.R; Nemo runs this long matching script.
 # =============================================================================
 
 # 1. Settings ---------------------------------------------------------
@@ -61,7 +61,7 @@ main <- function(args = commandArgs(trailingOnly = TRUE)) {
 
   fi <- readRDS(input_path)
   needed <- c("id", "cancer_index_dateca", "cancer_index_icds")
-  if (!all(needed %in% names(fi))) stop("Run Code/1_data_preparation/10_classify_cancer_events.R before 2_6_create_riskset_individual_types.R.", call. = FALSE)
+  if (!all(needed %in% names(fi))) stop("Run Code/1_data preparation/11_classify_cancer_events.R before 2_6_create_riskset_individual_types.R.", call. = FALSE)
   person <- dplyr::distinct(dplyr::select(fi, dplyr::all_of(needed)))
   if (anyDuplicated(as.character(person$id)))
     stop("Canonical index fields vary within participant.", call. = FALSE)
@@ -375,9 +375,9 @@ hpfs_project_root <- function(root = Sys.getenv(
 hpfs_source_manifest <- function(workflow, root = project_dir) {
   directories <- switch(workflow,
     matching = c("Code/2_matching"),
-    glme = c("Code/2_matching", "Code/4_glme"),
-    joint_modeling = c("Code/2_matching", "Code/3_joint_modeling"),
-    data_preparation = c("Code/1_data_preparation"),
+    glme = c("Code/2_matching", "Code/4_GLME"),
+    joint_modeling = c("Code/2_matching", "Code/5_joint_modeling"),
+    data_preparation = c("Code/1_data preparation"),
     stop("Unknown workflow: ", workflow, call. = FALSE))
   paths <- sort(unique(c(unlist(lapply(directories, function(directory)
     sub(
@@ -725,12 +725,27 @@ prepare_riskset_inputs <- function(input_path,
   if (!"cancer_index_dateca" %in% names(fi_long)) {
     stop(
       "Missing cancer_index_dateca in input dataset. Run ",
-      "Code/1_data_preparation/10_classify_cancer_events.R first.",
+      "Code/1_data preparation/11_classify_cancer_events.R first.",
       call. = FALSE
     )
   }
 
+  # A linked cancer without a reconciled date cannot establish cancer-free time.
+  # Step 09 retains the linkage flag even when the endpoint date is missing.
+  linkage_path <- file.path(dirname(input_path), "intermediate", "09_fi_cancer_records.rds")
+  linkage <- readRDS(linkage_path) %>%
+    distinct(id, endpoint_linked)
+  if (anyNA(linkage$endpoint_linked) || anyDuplicated(linkage$id) ||
+      !setequal(linkage$id, fi_long$id)) {
+    stop("Check that step 09 and the final panel come from the same preparation run.")
+  }
+  linked_ids <- linkage$id[linkage$endpoint_linked]
+  undated_ids <- setdiff(linked_ids, fi_long$id[!is.na(fi_long$cancer_index_dateca)])
+  message("Linked participants without a first cancer date excluded before matching: ",
+          length(undated_ids))
+
   fi_time <- fi_long %>%
+    filter(!id %in% undated_ids) %>%
     mutate(
       id                = as.character(id),
       cycle             = as.character(cycle),
@@ -753,7 +768,7 @@ prepare_riskset_inputs <- function(input_path,
     stop(
       "Missing cancer classification columns in input dataset: ",
       paste(missing_class_vars, collapse = ", "),
-      ". Run Code/1_data_preparation/10_classify_cancer_events.R first."
+      ". Run Code/1_data preparation/11_classify_cancer_events.R first."
     )
   }
 

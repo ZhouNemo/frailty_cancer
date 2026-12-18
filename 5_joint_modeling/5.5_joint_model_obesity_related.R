@@ -1,7 +1,7 @@
 # =============================================================================
 # Project: Frailty Trajectories Before and After Incident Cancer in the
 #          Health Professionals Follow-up Study
-# Script: 3.5_joint_model_obesity_related.R
+# Script: 5.5_joint_model_obesity_related.R
 # Author: Nemo Zhou
 # Purpose: Obesity-related cancer joint longitudinal-survival analysis, using the 8.2 workflow.
 # Use raw Gaussian FI, Group-by-time natural splines with four basis columns,
@@ -238,9 +238,9 @@ hpfs_project_root <- function(root = Sys.getenv(
 hpfs_source_manifest <- function(workflow, root = project_dir) {
   directories <- switch(workflow,
     matching = c("Code/2_matching"),
-    glme = c("Code/2_matching", "Code/4_glme"),
-    joint_modeling = c("Code/2_matching", "Code/3_joint_modeling"),
-    data_preparation = c("Code/1_data_preparation"),
+    glme = c("Code/2_matching", "Code/4_GLME"),
+    joint_modeling = c("Code/2_matching", "Code/5_joint_modeling"),
+    data_preparation = c("Code/1_data preparation"),
     stop("Unknown workflow: ", workflow, call. = FALSE))
   paths <- sort(unique(c(unlist(lapply(directories, function(directory)
     sub(
